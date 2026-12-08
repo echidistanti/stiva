@@ -45,7 +45,7 @@ Download from the [latest release](https://github.com/echidistanti/stiva/release
 
 - **`stiva-<version>-windows-x64-setup.exe`**: installs for your user only, no administrator rights. Start menu entry, optional desktop shortcut. On uninstall it asks whether to remove Stiva's data too; it never touches your videos.
 - **`stiva-<version>-windows-x64.7z`**: portable, a single `stiva.exe`.
-- **`stiva-<version>-linux-x86_64.AppImage`**: one file for Linux. `chmod +x` it and run it; nothing is installed.
+- **`stiva-<version>-linux-x86_64.AppImage`**: one file for Linux. `chmod +x` it and run it; nothing is installed. It carries its update information (GitHub releases, `gh-releases-zsync`), so Gear Lever, AppImageUpdate and similar tools tell you when a newer release is out and download only what changed; the `.zsync` file beside it on the release is what they read.
 
 **ffmpeg.** On Windows, Stiva downloads it from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) on first start, verifies its SHA-256 and unpacks it. On Linux it never downloads without asking: if your system already has ffmpeg it offers to use that one, and otherwise (or if you prefer) it offers the full build from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), about 150 MB, also checked against its SHA-256. On both you can point to your own folder: *Options → ffmpeg*.
 
@@ -133,7 +133,7 @@ packaging/linux/build-appimage.sh 0.2.3                # on Linux, after cargo b
 
 Without ffmpeg, the tests that encode skip themselves. On Linux no extra packages are needed to build: the window, graphics and D-Bus libraries are loaded when the program starts.
 
-**Releases are built by GitHub.** Publishing a release with a new tag starts `release.yml`, which builds `stiva.exe` on a Windows runner and attaches the `.7z`, builds the AppImage on Ubuntu 22.04 and attaches it, then `installer.yml` builds the setup with [Inno Setup](https://jrsoftware.org/isinfo.php) and attaches it. `ci.yml` builds both on every push, runs the tests and checks the formatting; its artifacts are the exe and the AppImage, kept for a week.
+**Releases are built by GitHub.** Publishing a release with a new tag starts `release.yml`, which builds `stiva.exe` on a Windows runner and attaches the `.7z`, builds the AppImage on Ubuntu 22.04 and attaches it with its `.zsync` file, then `installer.yml` builds the setup with [Inno Setup](https://jrsoftware.org/isinfo.php) and attaches it. `ci.yml` builds both on every push, runs the tests and checks the formatting; its artifacts are the exe and the AppImage, kept for a week.
 
 ## Project layout
 

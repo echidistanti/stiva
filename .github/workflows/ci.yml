@@ -55,7 +55,9 @@ jobs:
       - name: Build
         run: cargo build --release --locked
       - name: Pack the AppImage
-        run: packaging/linux/build-appimage.sh "0.0.0-ci" target/release/stiva dist
+        run: |
+          sudo apt-get update && sudo apt-get install -y zsync
+          packaging/linux/build-appimage.sh "0.0.0-ci" target/release/stiva dist
       - name: Start it
         # A window needs a display and a GL driver; the program is still running after 15 seconds if it came up.
         run: |
