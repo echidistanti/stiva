@@ -5,6 +5,7 @@ pub const APP_NAME: &str = "Stiva";
 pub const MINIMIZE: &str = "Minimize";
 pub const MAXIMIZE: &str = "Maximize";
 pub const RESTORE: &str = "Restore";
+pub const CLOSE_WINDOW: &str = "Close";
 
 // Top bar
 pub const OPEN_FILE: &str = "Open file";
@@ -100,9 +101,12 @@ pub const CHANGE: &str = "Change";
 pub const OPEN_FOLDER: &str = "Open folder";
 
 // Options card
-pub const OPT_FOLDER: &str = "Folder";
-pub const OPT_PLACE: &str = "Place";
-pub const OPT_PLACE_NEXT: &str = "Save each file next to its source";
+pub const OPT_TEXT_SIZE: &str = "Text size";
+pub const OPT_SMALLER: &str = "Smaller";
+pub const OPT_LARGER: &str = "Larger";
+pub const OPT_TEXT_NORMAL: &str = "Normal";
+pub const OPT_TEXT_HINT: &str = "Also Ctrl + and Ctrl \u{2212}; Ctrl 0 goes back to normal";
+pub const TIP_OPTIONS: &str = "Options (Ctrl+,)";
 pub const OPT_EXISTS: &str = "If the file exists";
 pub const OPT_FFMPEG: &str = "ffmpeg";
 pub const OPT_FFMPEG_CUSTOM: &str = "From the folder you chose";
@@ -166,8 +170,9 @@ pub const TO_QUEUE: &str = "Queue";
 pub const TO_EDITOR: &str = "Back to the file";
 pub const TAB_QUEUED: &str = "Queued";
 pub const TAB_COMPLETED: &str = "Completed";
-pub const QUEUE_EMPTY: &str = "Nothing is waiting. Open a file, set it up and press Add to queue, or drop several files on the window.";
-pub const QUEUE_EMPTY_NO_DROP: &str = "Nothing is waiting. Open a file, set it up and press Add to queue, or choose several files at once.";
+pub const QUEUE_EMPTY_TITLE: &str = "Nothing is waiting";
+pub const QUEUE_EMPTY: &str = "Open a file, set it up and press Add to queue, or drop several files on the window.";
+pub const QUEUE_EMPTY_NO_DROP: &str = "Open a file, set it up and press Add to queue, or choose several files at once.";
 pub const COMPLETED_EMPTY: &str = "Nothing has finished yet.";
 pub const CLEAR_COMPLETED: &str = "Clear completed";
 pub const WAITING: &str = "Waiting";

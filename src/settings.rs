@@ -54,6 +54,8 @@ pub struct Settings {
     /// The preset the settings started from, by name; the window says "Modified" when they have moved away from it.
     pub preset: Option<String>,
     pub window: Option<WindowGeom>,
+    /// How large the text is: 1.0 is the normal size, changed with Ctrl+plus and Ctrl+minus.
+    pub zoom: Option<f32>,
 }
 
 fn file() -> PathBuf {

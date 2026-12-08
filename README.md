@@ -63,7 +63,7 @@ Stiva is not code signed. See [Troubleshooting](#troubleshooting) if Windows or 
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
 4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue.
 
-If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+Enter` encode, `Space` pause and resume.
+If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too).
 
 **Presets:** Web 1080p, Web 720p, Mobile 480p, Storage 1080p, Storage 720p, Archive H.265 10-bit, Small AV1 10-bit, WebM VP9 1080p, Music MP3 192, Music AAC 192, Lossless FLAC. *Save as…* keeps your own; *More* exports, imports or deletes them.
 

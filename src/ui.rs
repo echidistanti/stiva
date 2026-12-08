@@ -3,14 +3,16 @@
 //! on which glyphs a font has.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Margin, Painter, PointerButton, Pos2, Rect, ResizeDirection, Response, RichText, Sense,
-    Shape, Stroke, StrokeKind, TextStyle, Ui, ViewportCommand, pos2, vec2,
+    self, Align2, Color32, CornerRadius, FontId, Id, Key, Margin, Painter, PointerButton, Pos2, Rect, ResizeDirection, Response, RichText,
+    Role, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 
 pub const BG: Color32 = Color32::from_rgb(0x1a, 0x1c, 0x1e);
 pub const PANEL: Color32 = Color32::from_rgb(0x22, 0x25, 0x27);
 pub const CARD: Color32 = Color32::from_rgb(0x2a, 0x2d, 0x30);
 pub const FIELD: Color32 = Color32::from_rgb(0x34, 0x38, 0x3b);
+/// The edge of a field, a checkbox or a slider: three to one against the card it sits on, so the control can be seen.
+pub const EDGE: Color32 = Color32::from_rgb(0x76, 0x7b, 0x80);
 pub const LINE: Color32 = Color32::from_rgb(0x3b, 0x40, 0x44);
 pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xec);
 pub const MUTED: Color32 = Color32::from_rgb(0x9b, 0xa1, 0xa7);
@@ -36,6 +38,45 @@ const HOVER: Color32 = Color32::from_rgb(0x42, 0x47, 0x4c);
 const PRESSED: Color32 = Color32::from_rgb(0x4c, 0x52, 0x58);
 
 /// Dark theme with one accent colour, rounded shapes and a bit more air than egui's default.
+/// The five sizes of text: the fine print, the secondary line, the text of the window, a title in a card or a
+/// question, and the heading of a page. Nothing else is used, so the hierarchy reads the same everywhere.
+pub const T_SMALL: f32 = 12.0;
+pub const T_CAPTION: f32 = 13.0;
+pub const T_BODY: f32 = 14.5;
+pub const T_TITLE: f32 = 17.0;
+pub const T_HEADING: f32 = 20.0;
+
+/// Whether the system asks for less motion (the switch for animations in Windows, in GNOME). Read once: it changes
+/// rarely, and asking the system for it at every frame would cost more than the animation.
+pub fn reduced_motion() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| (cfg!(debug_assertions) && std::env::var_os("STIVA_REDUCE_MOTION").is_some()) || system_reduces_motion())
+}
+
+#[cfg(windows)]
+fn system_reduces_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: the pointer is to a BOOL that lives through the call, which is what this query writes.
+    let asked = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut on as *mut windows::core::BOOL).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    asked.is_ok() && !on.as_bool()
+}
+
+#[cfg(not(windows))]
+fn system_reduces_motion() -> bool {
+    std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output()
+        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "false")
+}
+
 pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.style_mut_of(egui::Theme::Dark, |s| {
@@ -61,7 +102,7 @@ pub fn apply(ctx: &egui::Context) {
         w.noninteractive.corner_radius = r;
         w.inactive.bg_fill = FIELD;
         w.inactive.weak_bg_fill = FIELD;
-        w.inactive.bg_stroke = Stroke::NONE;
+        w.inactive.bg_stroke = Stroke::new(1.0, EDGE);
         w.inactive.fg_stroke = Stroke::new(1.0, TEXT);
         w.inactive.corner_radius = r;
         w.hovered.bg_fill = HOVER;
@@ -80,6 +121,9 @@ pub fn apply(ctx: &egui::Context) {
         w.open.fg_stroke = Stroke::new(1.0, TEXT);
         w.open.corner_radius = r;
 
+        if reduced_motion() {
+            s.animation_time = 0.0;
+        }
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(12.0, 6.0);
         s.spacing.interact_size.y = 30.0;
@@ -87,18 +131,18 @@ pub fn apply(ctx: &egui::Context) {
 
         use egui::FontFamily::{Monospace, Proportional};
         s.text_styles = [
-            (TextStyle::Heading, FontId::new(20.0, Proportional)),
-            (TextStyle::Body, FontId::new(14.5, Proportional)),
-            (TextStyle::Button, FontId::new(14.5, Proportional)),
-            (TextStyle::Small, FontId::new(12.0, Proportional)),
+            (TextStyle::Heading, FontId::new(T_HEADING, Proportional)),
+            (TextStyle::Body, FontId::new(T_BODY, Proportional)),
+            (TextStyle::Button, FontId::new(T_BODY, Proportional)),
+            (TextStyle::Small, FontId::new(T_SMALL, Proportional)),
             (TextStyle::Monospace, FontId::new(12.5, Monospace)),
         ]
         .into();
     });
 }
 
-/// Windows ships Segoe UI, which reads better than the bundled font; the bundled ones stay as fallback.
-#[cfg_attr(not(windows), allow(unused_variables))]
+/// The system's own interface font: Segoe UI on Windows, what fontconfig gives for "sans-serif" elsewhere. The font
+/// bundled with egui is a light weight, which is thin at small sizes; the bundled ones stay as fallback.
 pub fn fonts(ctx: &egui::Context) {
     #[cfg(windows)]
     {
@@ -120,10 +164,91 @@ pub fn fonts(ctx: &egui::Context) {
             ctx.set_fonts(defs);
         }
     }
+    #[cfg(not(windows))]
+    if let Some(bytes) = system_font() {
+        let mut defs = egui::FontDefinitions::default();
+        defs.font_data.insert("system".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        defs.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "system".into());
+        ctx.set_fonts(defs);
+    }
+}
+
+/// The regular weight of the font fontconfig picks for "sans-serif", when it is a plain font file of a sane size.
+#[cfg(not(windows))]
+fn system_font() -> Option<Vec<u8>> {
+    let out = std::process::Command::new("fc-match").args(["-f", "%{file}\n%{weight}", "sans-serif:weight=80"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let (file, weight) = text.split_once('\n')?;
+    // 80 is regular in fontconfig; a variable font may answer with a range, so take its first number.
+    let weight: u32 = weight.trim().trim_start_matches('[').split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    if !(70..=100).contains(&weight) {
+        return None;
+    }
+    let path = std::path::Path::new(file.trim());
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "ttf" | "otf") || std::fs::metadata(path).ok()?.len() > 25_000_000 {
+        return None;
+    }
+    std::fs::read(path).ok()
 }
 
 pub fn muted(t: impl Into<String>) -> RichText {
-    RichText::new(t.into()).color(MUTED).size(13.0)
+    RichText::new(t.into()).color(MUTED).size(T_CAPTION)
+}
+
+fn mode_id() -> Id {
+    Id::unique("keyboard_mode")
+}
+
+/// Remembers whether the last input was a key that moves the focus or a press of the pointer. A ring around a
+/// control belongs to the keyboard: after a click it would only be noise. Called once per frame.
+pub fn track_input_mode(ctx: &egui::Context) {
+    let (keys, pressed) = ctx.input(|i| {
+        let keys = [Key::Tab, Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight, Key::Enter, Key::Space]
+            .into_iter()
+            .any(|k| i.key_pressed(k));
+        (keys, i.pointer.any_pressed())
+    });
+    if pressed {
+        ctx.data_mut(|d| d.insert_temp(mode_id(), false));
+    } else if keys {
+        ctx.data_mut(|d| d.insert_temp(mode_id(), true));
+    }
+}
+
+/// The outline that shows which control the keyboard has reached; the same on every custom control, drawn
+/// a little outside it so it never covers the control's own edge.
+fn focus_ring(ui: &Ui, resp: &Response, shape: FocusShape) {
+    let keyboard = ui.data(|d| d.get_temp::<bool>(mode_id())).unwrap_or(false);
+    if !(resp.has_focus() && keyboard) {
+        return;
+    }
+    let stroke = Stroke::new(2.0, ACCENT_TEXT);
+    match shape {
+        FocusShape::Card(rect) => {
+            ui.painter().rect_stroke(rect.expand(3.0), CornerRadius::same(15), stroke, StrokeKind::Middle);
+        }
+        FocusShape::Pill(rect) => {
+            ui.painter().rect_stroke(rect.expand(3.0), CornerRadius::same(255), stroke, StrokeKind::Middle);
+        }
+        FocusShape::Circle(center, radius) => {
+            ui.painter().circle_stroke(center, radius + 3.0, stroke);
+        }
+    }
+}
+
+/// The ring for a whole card that answers a click, drawn just outside it.
+pub fn card_focus_ring(ui: &Ui, resp: &Response) {
+    focus_ring(ui, resp, FocusShape::Card(resp.rect));
+}
+
+enum FocusShape {
+    Card(Rect),
+    Pill(Rect),
+    Circle(Pos2, f32),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -158,7 +283,12 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), fg);
     let pad = vec2(size * 0.95, size * 0.5);
     let (rect, resp) = ui.allocate_exact_size(galley.size() + pad * 2.0, Sense::click());
+    resp.widget_info(|| match kind {
+        Kind::Selected => WidgetInfo::selected(Role::Button, ui.is_enabled(), true, text),
+        _ => WidgetInfo::labeled(Role::Button, ui.is_enabled(), text),
+    });
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Pill(rect));
         let enabled = ui.is_enabled();
         let bg = if !enabled {
             fill.gamma_multiply(0.45)
@@ -186,14 +316,19 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
 pub fn queue_button(ui: &mut Ui, text: &str, count: usize, flash: f32) -> Response {
     let size = 15.0;
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT);
-    let badge = (count > 0).then(|| ui.painter().layout_no_wrap(count.to_string(), FontId::proportional(13.0), ON_ACCENT));
+    let badge = (count > 0).then(|| ui.painter().layout_no_wrap(count.to_string(), FontId::proportional(T_CAPTION), ON_ACCENT));
     let pad = vec2(size * 0.95, size * 0.5);
     let badge_w = badge.as_ref().map_or(0.0, |b| (b.size().x + 12.0).max(22.0));
     let gap = if badge.is_some() { 8.0 } else { 0.0 };
     let size_all =
         vec2(pad.x * 2.0 + galley.size().x + gap + badge_w - if badge.is_some() { 4.0 } else { 0.0 }, galley.size().y + pad.y * 2.0);
     let (rect, resp) = ui.allocate_exact_size(size_all, Sense::click());
+    resp.widget_info(|| {
+        let name = if count > 0 { format!("{text} ({count})") } else { text.to_owned() };
+        WidgetInfo::labeled(Role::Button, ui.is_enabled(), name)
+    });
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Pill(rect));
         let hot = resp.hovered() && ui.is_enabled();
         let base = if hot { HOVER } else { FIELD };
         let fill = lerp_color(base, ACCENT_DIM, flash);
@@ -229,7 +364,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Small button for the usual size of text.
 pub fn button(ui: &mut Ui, text: &str, kind: Kind) -> Response {
-    pill(ui, text, kind, 14.0)
+    pill(ui, text, kind, T_BODY)
 }
 
 /// A rounded box for one block of the window.
@@ -249,7 +384,7 @@ pub fn card<R>(ui: &mut Ui, fill: Color32, outline: Stroke, add: impl FnOnce(&mu
 /// A short label on a dark capsule: codec, size, resolution.
 pub fn chip(ui: &mut Ui, text: &str) {
     egui::Frame::new().fill(FIELD).corner_radius(CornerRadius::same(255)).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
-        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(MUTED)).extend());
+        ui.add(egui::Label::new(RichText::new(text).size(T_SMALL).color(MUTED)).extend());
     });
 }
 
@@ -258,13 +393,18 @@ fn cross_lines(p: &Painter, c: Pos2, d: f32, stroke: Stroke) {
     p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], stroke);
 }
 
-/// A round "x" to close something.
-pub fn close(ui: &mut Ui) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+/// Size of the small round buttons: the default for a control on a desktop, 28 points.
+const SMALL_BUTTON: f32 = 28.0;
+
+/// A round "x" to close something. `label` is what a screen reader says and what the tooltip shows.
+pub fn close(ui: &mut Ui, label: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(SMALL_BUTTON, SMALL_BUTTON), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Circle(rect.center(), SMALL_BUTTON / 2.0));
         let hot = resp.hovered();
         if hot {
-            ui.painter().circle_filled(rect.center(), 13.0, FIELD);
+            ui.painter().circle_filled(rect.center(), SMALL_BUTTON / 2.0, FIELD);
         }
         cross_lines(ui.painter(), rect.center(), 4.5, Stroke::new(1.6, if hot { TEXT } else { MUTED }));
         // Only while hovered: setting the plain arrow otherwise would undo the hand a card under the pointer asked for.
@@ -318,6 +458,11 @@ pub fn bar(ui: &mut Ui, fraction: Option<f32>, color: Color32) {
             if w > 0.5 {
                 ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(w.max(6.0), rect.height())), r, color);
             }
+        }
+        None if reduced_motion() => {
+            // Busy without a number, and still: the track filled in a lighter tone. The time beside it keeps counting.
+            ui.painter().rect_filled(rect, r, color.gamma_multiply(0.45));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
         }
         None => {
             let t = ui.input(|i| i.time) as f32;
@@ -382,10 +527,12 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
     }
 }
 
-/// A round button with an icon.
-pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool) -> Response {
+/// A round button with an icon. `label` is what a screen reader says.
+pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool, label: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Circle(rect.center(), 17.0));
         let enabled = ui.is_enabled();
         let hot = resp.hovered() && enabled;
         if on {
@@ -407,8 +554,10 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool) -> Response {
 }
 
 /// A button of the title bar. `danger` turns red when hovered, like the close button of Windows.
-fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(46.0, ui.available_height()), Sense::click());
+fn window_button(ui: &mut Ui, icon: Icon, danger: bool, label: &str) -> Response {
+    // Not a stop of the Tab key: the caption buttons of a window never are, the system has keys for them.
+    let (rect, resp) = ui.allocate_exact_size(vec2(46.0, ui.available_height()), Sense::CLICK);
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     if resp.hovered() {
         let fill = if danger { Color32::from_rgb(0xe8, 0x11, 0x23) } else { Color32::from_rgb(0x2a, 0x2c, 0x2f) };
         ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
@@ -420,13 +569,22 @@ fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
 
 pub const TITLE_HEIGHT: f32 = 34.0;
 
+/// The words of the four window buttons, for the tooltip and for a screen reader.
+#[derive(Clone, Copy)]
+pub struct TitleLabels<'a> {
+    pub minimize: &'a str,
+    pub maximize: &'a str,
+    pub restore: &'a str,
+    pub close: &'a str,
+}
+
 /// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
-pub fn title_bar(ui: &mut Ui, name: &str, minimize: &str, maximize: &str, restore: &str) {
+pub fn title_bar(ui: &mut Ui, name: &str, labels: TitleLabels) {
     let ctx = ui.ctx().clone();
     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let bar = ui.max_rect();
     // Added first, so the buttons on top of it win the pointer where they overlap.
-    let drag = ui.interact(bar, ui.scope_id().with("title_drag"), Sense::click_and_drag());
+    let drag = ui.interact(bar, ui.scope_id().with("title_drag"), Sense::CLICK | Sense::DRAG);
     if drag.drag_started_by(PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
@@ -443,18 +601,18 @@ pub fn title_bar(ui: &mut Ui, name: &str, minimize: &str, maximize: &str, restor
         CornerRadius::same(1),
         Color32::from_rgb(0xed, 0xe9, 0xfe),
     );
-    p.text(pos2(bar.left() + 40.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.0), MUTED);
+    p.text(pos2(bar.left() + 40.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(T_CAPTION), MUTED);
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        if window_button(ui, Icon::Close, true).clicked() {
+        if window_button(ui, Icon::Close, true, labels.close).on_hover_text(labels.close).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        let (icon, tip) = if maximized { (Icon::Restore, restore) } else { (Icon::Maximize, maximize) };
-        if window_button(ui, icon, false).on_hover_text(tip).clicked() {
+        let (icon, tip) = if maximized { (Icon::Restore, labels.restore) } else { (Icon::Maximize, labels.maximize) };
+        if window_button(ui, icon, false, tip).on_hover_text(tip).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
         }
-        if window_button(ui, Icon::Minimize, false).on_hover_text(minimize).clicked() {
+        if window_button(ui, Icon::Minimize, false, labels.minimize).on_hover_text(labels.minimize).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
     });
@@ -535,5 +693,31 @@ mod tests {
         assert_eq!(edge_at(pos2(1.0, 79.0), r, 6.0), Some(SouthWest));
         assert_eq!(edge_at(pos2(99.0, 79.0), r, 6.0), Some(SouthEast));
         assert_eq!(edge_at(pos2(7.0, 40.0), r, 6.0), None, "just inside the zone");
+    }
+
+    /// Draws every custom control once with accessibility on and returns the buttons a screen reader would meet.
+    fn accessible_buttons() -> Vec<String> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            pill(ui, "Open file", Kind::Primary, 15.0);
+            pill(ui, "Browse", Kind::Selected, 14.0);
+            queue_button(ui, "Queue", 3, 0.0);
+            close(ui, "Dismiss");
+            icon_button(ui, Icon::Folder, false, "Open folder");
+            window_button(ui, Icon::Close, true, "Close window");
+        });
+        out.textures_delta.clear();
+        let update = out.platform_output.accesskit_update.take().expect("accessibility is on");
+        update.nodes.iter().filter(|(_, n)| n.role() == Role::Button).map(|(_, n)| n.label().unwrap_or_default().to_owned()).collect()
+    }
+
+    #[test]
+    fn every_custom_control_has_a_name_for_a_screen_reader() {
+        let names = accessible_buttons();
+        for want in ["Open file", "Browse", "Queue (3)", "Dismiss", "Open folder", "Close window"] {
+            assert!(names.iter().any(|n| n == want), "no button named {want:?}, found {names:?}");
+        }
+        assert!(names.iter().all(|n| !n.is_empty()), "a button without a name: {names:?}");
     }
 }

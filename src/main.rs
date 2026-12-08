@@ -71,6 +71,9 @@ fn launch(options: eframe::NativeOptions, set: settings::Settings, open: Vec<std
         Box::new(move |cc| {
             ui::fonts(&cc.egui_ctx);
             ui::apply(&cc.egui_ctx);
+            if let Some(z) = set.zoom.filter(|z| z.is_finite()) {
+                cc.egui_ctx.set_zoom_factor(z.clamp(*app::ZOOM_RANGE.start(), *app::ZOOM_RANGE.end()));
+            }
             Ok(Box::new(app::App::new(cc.egui_ctx.clone(), set, open)))
         }),
     )

@@ -18,6 +18,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub const MIN_SIZE: [f32; 2] = [900.0, 600.0];
+/// The text sizes the window can be set to: below this the letters are too small, above it nothing fits.
+pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.8..=2.0;
 pub const START_SIZE: [f32; 2] = [1100.0, 760.0];
 const LOG_LINES: usize = 4000;
 
@@ -259,6 +261,8 @@ pub struct App {
     /// When a job last joined the queue; the queue button glows for a moment after.
     pub queue_flash: Option<Instant>,
     geom: Option<WindowGeom>,
+    /// The text size the window was last sized for; the window follows it when it changes.
+    applied_zoom: Option<f32>,
     dirty: bool,
     last_save: Instant,
     /// Files named on the command line (Open with, Send to), opened as soon as ffmpeg is ready.
@@ -284,6 +288,7 @@ impl App {
             tx,
             rx,
             geom: set.window.clone(),
+            applied_zoom: None,
             set,
             setup: Setup::Checking,
             caps: None,
@@ -1029,18 +1034,53 @@ impl App {
         let mut g = self.geom.clone().unwrap_or(WindowGeom { pos: None, size: START_SIZE, maximized: false });
         g.maximized = maximized;
         if !maximized {
+            // The rectangles are in points of the text size in use; the file keeps them at the normal size, which
+            // is what the window is opened with.
+            let z = ctx.zoom_factor();
             if let Some(r) = inner {
-                g.size = [r.width(), r.height()];
+                g.size = [r.width() * z, r.height() * z];
             }
             if let Some(r) = outer {
                 if r.min.x > -10000.0 && r.min.y > -10000.0 {
-                    g.pos = Some([r.min.x, r.min.y]);
+                    g.pos = Some([r.min.x * z, r.min.y * z]);
                 }
             }
         }
         if self.geom.as_ref() != Some(&g) {
             self.geom = Some(g);
             self.dirty = true;
+        }
+    }
+
+    /// Keeps the text size within its range, remembers it, and makes the window large enough for it: the layout
+    /// needs the same room in points however large the points are, so the window grows with the text.
+    pub fn follow_zoom(&mut self, ctx: &egui::Context) {
+        let mut z = ctx.zoom_factor();
+        if !ZOOM_RANGE.contains(&z) {
+            z = z.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+            ctx.set_zoom_factor(z);
+        }
+        if self.applied_zoom == Some(z) {
+            return;
+        }
+        let first = self.applied_zoom.is_none();
+        self.applied_zoom = Some(z);
+        if !first {
+            self.set.zoom = Some(z);
+            self.dirty = true;
+            // The file is written a moment after the last change, and nothing else may wake the window to do it.
+            ctx.request_repaint_after(Duration::from_millis(900));
+        }
+        let (inner, monitor, maximized) =
+            ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size, i.viewport().maximized.unwrap_or(false)));
+        // Never ask for more than the screen holds.
+        let room = monitor.map_or(egui::vec2(f32::INFINITY, f32::INFINITY), |m| m * 0.92);
+        let min = egui::vec2(MIN_SIZE[0].min(room.x), MIN_SIZE[1].min(room.y));
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(min));
+        if let Some(r) = inner {
+            if !maximized && (r.width() < min.x || r.height() < min.y) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(r.width().max(min.x), r.height().max(min.y))));
+            }
         }
     }
 
@@ -1120,6 +1160,10 @@ impl App {
     /// How much the queue button glows now, from 1 down to 0.
     pub fn flash_level(&self) -> f32 {
         let Some(at) = self.queue_flash else { return 0.0 };
+        // The toast says it was added; the glow is only for those who can stand it.
+        if crate::ui::reduced_motion() {
+            return 0.0;
+        }
         let t = at.elapsed().as_secs_f32() / FLASH_FOR.as_secs_f32();
         if t >= 1.0 { 0.0 } else { (1.0 - t) * (1.0 - t) }
     }
