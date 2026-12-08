@@ -7,6 +7,7 @@ use crate::encode::Job;
 use crate::filters::{self, Crop, Deinterlace, Filters, Margins, Rotate, Strength};
 use crate::model::{AUDIO_KBPS, AudioCodec, Container, Mixdown, RateMode, SIZE_STEPS, SvtTune, VideoCodec};
 use crate::platform;
+use crate::presets::{self, Group, Preset};
 use crate::probe::{channel_name, human_bitrate, human_change, human_duration, human_size};
 use crate::queue::{self, State};
 use crate::settings::{DestMode, OnExists};
@@ -37,7 +38,8 @@ pub enum Action {
     ExportPreset,
     ImportPreset,
     PickOutFolder,
-    OpenOutFolder,
+    /// Gives every file still waiting the settings of this preset.
+    ChangeQueuePreset(String),
     PickToolsDir,
     UseDownloaded,
     /// Use the ffmpeg and ffprobe in this folder, which the system has.
@@ -63,6 +65,12 @@ pub enum Action {
 /// A line of text that stops at the edge instead of pushing the buttons away.
 fn clipped(ui: &mut egui::Ui, text: RichText) -> egui::Response {
     ui.add(egui::Label::new(text).truncate())
+}
+
+/// A pill that opens a menu under it when pressed.
+fn pill_menu(ui: &mut egui::Ui, text: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let button = ui::button(ui, text, ui::Kind::Soft);
+    egui::Popup::menu(&button).show(add);
 }
 
 /// The name of a setting, level with the first line of its control even when the control is several lines tall.
@@ -156,7 +164,7 @@ impl App {
                     actions.push(Action::OpenPicker);
                 }
             });
-            // The way into the queue and the queue itself sit together, at the right.
+            // The queue and the options sit at the right.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let kind = if self.show_options { ui::Kind::Selected } else { ui::Kind::Soft };
                 if ui::pill(ui, s::OPTIONS, kind, ui::T_BODY).on_hover_text(s::TIP_OPTIONS).clicked() {
@@ -169,14 +177,6 @@ impl App {
                 if queue.clicked() {
                     actions.push(Action::TogglePage);
                 }
-                let can_add = ready && matches!(self.src, Src::Ready(_));
-                ui.add_enabled_ui(can_add, |ui| {
-                    let r = ui::pill(ui, s::ADD_TO_QUEUE, ui::Kind::Soft, ui::T_BODY);
-                    let r = if can_add { r.on_hover_text(s::TIP_ADD) } else { r.on_disabled_hover_text(s::TIP_ADD_DISABLED) };
-                    if r.clicked() {
-                        actions.push(Action::AddToQueue);
-                    }
-                });
             });
         });
     }
@@ -404,62 +404,46 @@ impl App {
         }
     }
 
-    fn preset_row(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    /// The presets as cards, grouped by what they are for; the audio ones first for a file that is only sound.
+    fn preset_grid(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let selected = self.set.preset.clone().filter(|n| self.preset(n).is_some());
         let modified = self.preset_modified();
-        let own = selected.as_deref().is_some_and(|n| !self.is_builtin(n));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.allocate_ui_with_layout(egui::vec2(112.0, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.label(muted(s::PRESET));
-            });
-            let mut pick: Option<String> = None;
-            let shown = selected.clone().unwrap_or_else(|| s::PRESET_CUSTOM.to_string());
-            egui::ComboBox::from_id_salt("preset").selected_text(shown).width(250.0).show_ui(ui, |ui| {
-                ui.label(muted(s::PRESET_BUILTIN));
-                for p in &self.builtin {
-                    if ui.selectable_label(selected.as_deref() == Some(p.name.as_str()), &p.name).clicked() {
-                        pick = Some(p.name.clone());
-                    }
-                }
-                if !self.user_presets.is_empty() {
-                    ui.separator();
-                    ui.label(muted(s::PRESET_YOURS));
-                    for p in &self.user_presets {
-                        if ui.selectable_label(selected.as_deref() == Some(p.name.as_str()), &p.name).clicked() {
-                            pick = Some(p.name.clone());
+        let sound_only = matches!(&self.src, Src::Ready(src) if src.info.video.is_none());
+        let mut order = Group::ALL.to_vec();
+        if sound_only {
+            order.retain(|g| *g != Group::Audio);
+            order.insert(0, Group::Audio);
+        }
+        let mut sections: Vec<(&str, Vec<&Preset>)> =
+            order.iter().map(|g| (g.label(), self.builtin.iter().filter(|p| Group::of(&p.name) == Some(*g)).collect::<Vec<_>>())).collect();
+        if !self.user_presets.is_empty() {
+            sections.push((s::PRESET_YOURS, self.user_presets.iter().collect()));
+        }
+        let gap = 8.0;
+        let room = ui.available_width();
+        let cols = (((room + gap) / (PRESET_CARD_MIN + gap)).floor() as usize).clamp(1, 3);
+        let width = (room - gap * (cols as f32 - 1.0)) / cols as f32;
+        let mut pick = None;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+            for (label, presets) in sections.iter().filter(|(_, p)| !p.is_empty()) {
+                ui.label(muted(*label));
+                for row in presets.chunks(cols) {
+                    ui.horizontal(|ui| {
+                        for p in row {
+                            let on = selected.as_deref() == Some(p.name.as_str());
+                            let detail = presets::detail(&p.settings);
+                            if ui::preset_card(ui, width, &p.name, &detail, on, on && modified).clicked() {
+                                pick = Some(p.name.clone());
+                            }
                         }
-                    }
+                    });
                 }
-            });
-            if let Some(n) = pick {
-                actions.push(Action::ApplyPreset(n));
             }
-            if modified {
-                amber(ui, s::PRESET_MODIFIED);
-            }
-            if own && modified && ui::button(ui, s::PRESET_SAVE, ui::Kind::Soft).clicked() {
-                actions.push(Action::SavePreset);
-            }
-            if ui::button(ui, s::PRESET_SAVE_AS, ui::Kind::Soft).clicked() {
-                actions.push(Action::OpenSaveAs);
-            }
-            ui.menu_button(s::PRESET_MORE, |ui| {
-                if ui.button(s::PRESET_EXPORT).clicked() {
-                    actions.push(Action::ExportPreset);
-                    ui.close();
-                }
-                if ui.button(s::PRESET_IMPORT).clicked() {
-                    actions.push(Action::ImportPreset);
-                    ui.close();
-                }
-                if ui.add_enabled(own, egui::Button::new(s::PRESET_DELETE)).clicked() {
-                    actions.push(Action::AskDelete);
-                    ui.close();
-                }
-            });
         });
-        ui.add_space(8.0);
+        if let Some(n) = pick {
+            actions.push(Action::ApplyPreset(n));
+        }
     }
 
     fn settings_card(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -480,26 +464,67 @@ impl App {
             }
             _ => None,
         };
+        let selected = self.set.preset.clone().filter(|n| self.preset(n).is_some());
+        let own = selected.as_deref().is_some_and(|n| !self.is_builtin(n));
+        let modified = self.preset_modified();
+        let summary = match selected {
+            Some(_) => queue::summary(&self.set.encode),
+            None => format!("{} \u{b7} {}", s::PRESET_CUSTOM, queue::summary(&self.set.encode)),
+        };
         ui::card(ui, ui::CARD, Stroke::new(1.0, ui::LINE), |ui| {
-            self.preset_row(ui, actions);
-            ui.horizontal(|ui| {
-                for (tab, name) in [
-                    (Tab::Container, s::TAB_CONTAINER),
-                    (Tab::Sizing, s::TAB_SIZING),
-                    (Tab::Filters, s::TAB_FILTERS),
-                    (Tab::Video, s::TAB_VIDEO),
-                    (Tab::Audio, s::TAB_AUDIO),
-                ] {
-                    let kind = if self.tab == tab { ui::Kind::Selected } else { ui::Kind::Soft };
-                    if ui::button(ui, name, kind).clicked() {
+            self.preset_grid(ui, actions);
+            ui.add_space(8.0);
+            let open = self.set.customize;
+            let head = ui::disclosure(ui, s::CUSTOMIZE, &summary, open);
+            if head.clicked() {
+                self.set.customize = !open;
+                self.mark_dirty();
+                // Opened under a tall grid, the settings would be below the fold: bring them up to the top.
+                if !open {
+                    ui.scroll_to_rect(head.rect, Some(egui::Align::Min));
+                }
+            }
+            if !self.set.customize {
+                if let Some(n) = &self.note {
+                    ui.add_space(6.0);
+                    amber(ui, n);
+                }
+                return;
+            }
+            ui.add_space(6.0);
+            ui::tab_strip(ui, |ui| {
+                for (tab, name) in
+                    [(Tab::Output, s::TAB_OUTPUT), (Tab::Video, s::TAB_VIDEO), (Tab::Audio, s::TAB_AUDIO), (Tab::Filters, s::TAB_FILTERS)]
+                {
+                    if ui::tab(ui, name, self.tab == tab).clicked() {
                         self.tab = tab;
                     }
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    pill_menu(ui, s::PRESET_MORE, |ui| {
+                        if ui.button(s::PRESET_EXPORT).clicked() {
+                            actions.push(Action::ExportPreset);
+                        }
+                        if ui.button(s::PRESET_IMPORT).clicked() {
+                            actions.push(Action::ImportPreset);
+                        }
+                        if own && ui.button(s::PRESET_DELETE).clicked() {
+                            actions.push(Action::AskDelete);
+                        }
+                    });
+                    if ui::button(ui, s::PRESET_SAVE_AS, ui::Kind::Soft).clicked() {
+                        actions.push(Action::OpenSaveAs);
+                    }
+                    if own && modified && ui::button(ui, s::PRESET_SAVE, ui::Kind::Soft).clicked() {
+                        actions.push(Action::SavePreset);
+                    }
+                });
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             let enc = &mut self.set.encode;
             match self.tab {
-                Tab::Container => {
+                Tab::Output => {
                     setting_row(ui, s::FORMAT, |ui| {
                         egui::ComboBox::from_id_salt("container").selected_text(enc.container.label()).width(190.0).show_ui(ui, |ui| {
                             for c in Container::ALL {
@@ -508,11 +533,7 @@ impl App {
                         });
                         ui.label(muted(app::container_note(enc.container)));
                     });
-                }
-                Tab::Sizing => {
-                    if enc.container.audio_only() {
-                        ui.label(muted(s::NO_VIDEO_HERE));
-                    } else {
+                    if !enc.container.audio_only() {
                         setting_row(ui, s::SIZE_LABEL, |ui| {
                             let step = SIZE_STEPS.iter().find(|(_, l, sh)| enc.max_size == Some((*l, *sh)));
                             let shown = match (enc.max_size, step) {
@@ -738,7 +759,8 @@ impl App {
     fn destination_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let shown = self.out_dir_for_display();
         let paused = self.run.as_ref().map(Run::is_paused);
-        let n = self.to_encode();
+        let waiting = self.queue.waiting();
+        let file_open = matches!(self.src, Src::Ready(_));
         let can_encode = self.can_encode();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -756,7 +778,12 @@ impl App {
                         }
                     }
                     None => {
-                        let text = if n > 1 { format!("{} {n} files", s::ENCODE) } else { s::ENCODE.to_string() };
+                        // Says which files the button takes: the one in the window and the ones that wait.
+                        let text = match (file_open, waiting) {
+                            (true, w) if w > 0 => format!("{} {w} {}", s::ENCODE_THIS_AND, s::ENCODE_WAITING),
+                            (false, w) if w > 1 => format!("{} {w} files", s::ENCODE),
+                            _ => s::ENCODE.to_string(),
+                        };
                         ui.add_enabled_ui(can_encode, |ui| {
                             if ui::pill(ui, &text, ui::Kind::Primary, ui::T_TITLE).on_hover_text(s::TIP_ENCODE).clicked() {
                                 actions.push(Action::Encode);
@@ -764,20 +791,27 @@ impl App {
                         });
                     }
                 }
+                // Next to the action of the window: the file in it goes into the queue instead, and the next one can be set up.
+                if self.page == Page::Editor {
+                    ui.add_enabled_ui(file_open, |ui| {
+                        let r = ui::button(ui, s::ADD_TO_QUEUE, ui::Kind::Soft);
+                        let r = if file_open { r.on_hover_text(s::TIP_ADD) } else { r.on_disabled_hover_text(s::TIP_ADD_DISABLED) };
+                        if r.clicked() {
+                            actions.push(Action::AddToQueue);
+                        }
+                    });
+                }
                 ui.add_space(12.0);
-                // Where the file goes, as one group on the left: the name of it, the folder, and what to do with it.
+                // Where the file goes, as one group on the left: the path and what to do with it.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(muted(s::SAVE_TO));
                     // What the controls after the path take, so the path gets the rest and is cut at its end.
-                    let controls = 330.0;
+                    let controls = 270.0;
                     let room = (ui.available_width() - controls).max(80.0);
                     ui.scope(|ui| {
                         ui.set_max_width(room);
                         clipped(ui, RichText::new(shown.display().to_string()).size(ui::T_CAPTION).color(ui::TEXT));
                     });
-                    if ui::icon_button(ui, ui::Icon::Folder, false, s::OPEN_FOLDER).on_hover_text(s::OPEN_FOLDER).clicked() {
-                        actions.push(Action::OpenOutFolder);
-                    }
                     let mut next = self.dest_mode_next();
                     ui.add_enabled_ui(!next, |ui| {
                         if ui::button(ui, s::CHANGE, ui::Kind::Soft).clicked() {
@@ -1046,20 +1080,33 @@ impl App {
 
     fn queue_page(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let (open, finished) = (self.queue.open(), self.queue.finished());
-        ui.horizontal(|ui| {
+        let waiting = self.queue.waiting();
+        let presets: Vec<String> = self.builtin.iter().chain(self.user_presets.iter()).map(|p| p.name.clone()).collect();
+        ui::tab_strip(ui, |ui| {
             for (tab, text) in [
                 (QueueTab::Queued, format!("{} ({open})", s::TAB_QUEUED)),
                 (QueueTab::Completed, format!("{} ({finished})", s::TAB_COMPLETED)),
             ] {
-                let kind = if self.qtab == tab { ui::Kind::Selected } else { ui::Kind::Soft };
-                if ui::button(ui, &text, kind).clicked() {
+                if ui::tab(ui, &text, self.qtab == tab).clicked() {
                     self.qtab = tab;
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 when_done_box(ui, "when_done_queue", &mut self.when_done);
                 if self.qtab == QueueTab::Completed && finished > 0 && ui::button(ui, s::CLEAR_COMPLETED, ui::Kind::Ghost).clicked() {
                     actions.push(Action::ClearFinished);
+                }
+                // One preset for everything that has not started yet.
+                if self.qtab == QueueTab::Queued && waiting > 0 {
+                    let button = ui::button(ui, s::CHANGE_PRESET, ui::Kind::Soft).on_hover_text(s::TIP_CHANGE_PRESET);
+                    egui::Popup::menu(&button).show(|ui| {
+                        for name in &presets {
+                            if ui.button(name).clicked() {
+                                actions.push(Action::ChangeQueuePreset(name.clone()));
+                            }
+                        }
+                    });
                 }
             });
         });
@@ -1072,7 +1119,9 @@ impl App {
             .filter(|i| i.state.is_open() == want_open)
             .map(|i| {
                 let name = i.job.src.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                (i.id, name, queue::summary(&i.job.settings), i.state.clone(), i.job.out.clone())
+                // The preset the job was set up with leads, so a queue of many files reads at a glance.
+                let preset = self.preset_name_for(&i.job.settings).unwrap_or(s::PRESET_CUSTOM);
+                (i.id, name, format!("{preset} \u{b7} {}", queue::summary(&i.job.settings)), i.state.clone(), i.job.out.clone())
             })
             .collect();
         if rows.is_empty() {
@@ -1389,11 +1438,7 @@ impl App {
             Action::ExportPreset => self.export_preset(),
             Action::ImportPreset => self.import_preset(),
             Action::PickOutFolder => self.pick_folder(Some(self.set.out_dir()), app::Msg::PickedFolder),
-            Action::OpenOutFolder => {
-                let dir = self.set.out_dir();
-                let _ = std::fs::create_dir_all(&dir);
-                app::open_path(&dir);
-            }
+            Action::ChangeQueuePreset(name) => self.change_waiting_preset(&name),
             Action::PickToolsDir => self.pick_folder(self.set.ffmpeg_dir.clone(), app::Msg::PickedToolsDir),
             Action::UseDownloaded => {
                 self.set.ffmpeg_dir = None;
@@ -1536,6 +1581,41 @@ fn filters_tab(ui: &mut egui::Ui, f: &mut Filters) {
     ui.label(muted(s::FILTER_ORDER_NOTE));
 }
 
+/// What the file is, as one line of plain text: length, size, picture, bit rate, chapters and, when there is a single
+/// audio track, that track (several are listed with a checkbox each).
+fn info_line(info: &crate::probe::SourceInfo) -> String {
+    let mut parts = vec![];
+    if let Some(d) = info.duration {
+        parts.push(human_duration(d));
+    }
+    if info.size > 0 {
+        parts.push(human_size(info.size));
+    }
+    if let Some(v) = video_line(info) {
+        parts.push(v);
+    }
+    if let Some(b) = info.bit_rate {
+        parts.push(human_bitrate(b));
+    }
+    if !info.chapters.is_empty() {
+        parts.push(format!("{} chapters", info.chapters.len()));
+    }
+    match info.audio.as_slice() {
+        [] => parts.push(s::NO_AUDIO_SHORT.to_string()),
+        [t] => {
+            let mut a = format!("{} {} {}", s::AUDIO_SHORT, t.codec.to_uppercase(), channel_name(t.channels, &t.layout));
+            if t.sample_rate > 0 {
+                a.push_str(&format!(" {} kHz", t.sample_rate as f32 / 1000.0));
+            }
+            parts.push(a);
+        }
+        _ => {}
+    }
+    // Each part keeps its words together, so a line that wraps breaks between the parts and not inside "15.6 Mb/s".
+    let parts: Vec<String> = parts.iter().map(|p| p.replace(' ', "\u{a0}")).collect();
+    parts.join(" \u{b7} ")
+}
+
 fn source_details(
     ui: &mut egui::Ui,
     src: &mut Source,
@@ -1559,23 +1639,7 @@ fn source_details(
         });
     });
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        if let Some(d) = info.duration {
-            ui::chip(ui, &human_duration(d));
-        }
-        if info.size > 0 {
-            ui::chip(ui, &human_size(info.size));
-        }
-        if let Some(v) = video_line(info) {
-            ui::chip(ui, &v);
-        }
-        if let Some(b) = info.bit_rate {
-            ui::chip(ui, &human_bitrate(b));
-        }
-        if !info.chapters.is_empty() {
-            ui::chip(ui, &format!("{} chapters", info.chapters.len()));
-        }
-    });
+    ui.label(muted(info_line(info)));
     if info.video.is_none() && !container.audio_only() && !info.audio.is_empty() {
         ui.add_space(8.0);
         ui.label(RichText::new(s::NO_PICTURE).size(ui::T_CAPTION).color(ui::WARN));
@@ -1604,15 +1668,15 @@ fn source_details(
 
 fn tracks_and_range(ui: &mut egui::Ui, src: &mut Source, container: Container) {
     let info = &src.info;
-    ui.label(RichText::new(s::AUDIO_TRACKS).size(ui::T_BODY).strong());
-    if info.audio.is_empty() {
-        ui.label(muted(s::NO_AUDIO));
-    }
-    for (i, t) in info.audio.iter().enumerate() {
-        ui.checkbox(&mut src.audio_on[i], audio_label(i, t));
+    // One track needs no choice: it is in the line above. Several are each ticked or not.
+    if info.audio.len() > 1 {
+        ui.label(RichText::new(s::AUDIO_TRACKS).size(ui::T_BODY).strong());
+        for (i, t) in info.audio.iter().enumerate() {
+            ui.checkbox(&mut src.audio_on[i], audio_label(i, t));
+        }
+        ui.add_space(6.0);
     }
     if !info.subs.is_empty() {
-        ui.add_space(6.0);
         ui.label(RichText::new(s::SUBTITLE_TRACKS).size(ui::T_BODY).strong());
         if container.audio_only() || container == Container::WebM {
             ui.label(muted(s::SUBTITLE_NONE_HERE));
@@ -1777,6 +1841,8 @@ fn log_box(ui: &mut egui::Ui, lines: &[String], open: bool, id: &str) {
 
 /// From this width of the work area the file and the settings sit side by side.
 const WIDE_AT: f32 = 960.0;
+/// The narrowest a preset card is made before the grid takes one column fewer.
+const PRESET_CARD_MIN: f32 = 170.0;
 /// Width of the file card in the side-by-side layout.
 const SOURCE_WIDTH: f32 = 340.0;
 
@@ -1953,6 +2019,23 @@ mod tests {
         assert_eq!((kept(&g[0]), g[0].note), (vec![false], Some(s::TRACKS_AUDIO_ONLY)));
         assert_eq!(kept(&g[1]), [true, false, true]);
         assert_eq!(kept(&g[2]), [false, false]);
+    }
+
+    #[test]
+    fn the_info_line_is_flat_text_and_names_a_single_audio_track_or_none() {
+        let mut info = job().src;
+        info.size = 37_200_000;
+        // Three tracks are ticked one by one under the line, so the line leaves them out.
+        assert!(!info_line(&info).contains(s::AUDIO_SHORT));
+        info.audio.truncate(1);
+        info.audio[0].codec = "aac".into();
+        info.audio[0].channels = 1;
+        info.audio[0].sample_rate = 44100;
+        let line = info_line(&info);
+        assert!(line.starts_with("10:00 \u{b7} ") && line.contains("MB \u{b7} H264\u{a0}1920x1080"), "{line}");
+        assert!(line.ends_with("audio\u{a0}AAC\u{a0}mono\u{a0}44.1\u{a0}kHz"), "{line}");
+        info.audio.clear();
+        assert!(info_line(&info).ends_with(&s::NO_AUDIO_SHORT.replace(' ', "\u{a0}")));
     }
 
     #[test]

@@ -80,6 +80,63 @@ pub fn builtin() -> Vec<Preset> {
     ]
 }
 
+/// Where a preset sits in the list the window shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    Web,
+    Storage,
+    Other,
+    Audio,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::Web, Group::Storage, Group::Other, Group::Audio];
+
+    /// The group of a preset that comes with the program; `None` for the user's own.
+    pub fn of(name: &str) -> Option<Group> {
+        Some(match name {
+            "Web 1080p" | "Web 720p" | "Mobile 480p" => Group::Web,
+            "Storage 1080p" | "Storage 720p" | "Archive H.265 10-bit" => Group::Storage,
+            "Small AV1 10-bit" | "WebM VP9 1080p" => Group::Other,
+            "Music MP3 192" | "Music AAC 192" | "Lossless FLAC" => Group::Audio,
+            _ => return None,
+        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Web => crate::strings::PRESET_GROUP_WEB,
+            Group::Storage => crate::strings::PRESET_GROUP_STORAGE,
+            Group::Other => crate::strings::PRESET_GROUP_OTHER,
+            Group::Audio => crate::strings::PRESET_GROUP_AUDIO,
+        }
+    }
+}
+
+/// One short line on what a preset makes, for its card: the format, the codec and the size it stops at. The sound is
+/// left to the Customize summary, except for a preset that is only sound.
+pub fn detail(s: &EncodeSettings) -> String {
+    let mut parts = vec![s.container.ext().to_uppercase()];
+    if s.container.audio_only() {
+        match s.audio_codec {
+            c if c.has_bitrate() => parts.push(format!("{} kb/s", s.audio_kbps)),
+            AudioCodec::Flac => parts.push("lossless".into()),
+            c => parts.push(c.label().to_string()),
+        }
+    } else {
+        let codec = s.video_codec.label();
+        parts.push(codec.split(" (").next().unwrap_or(codec).to_string());
+        if s.bit_depth >= 10 {
+            parts.push("10-bit".into());
+        }
+        if let Some((l, h)) = s.max_size {
+            let name = crate::model::SIZE_STEPS.iter().find(|(_, a, b)| (*a, *b) == (l, h)).map(|(n, ..)| n.split(' ').next().unwrap_or(n));
+            parts.push(format!("up to {}", name.map_or_else(|| format!("{l}x{h}"), str::to_string)));
+        }
+    }
+    parts.join(" \u{b7} ")
+}
+
 pub fn dir() -> PathBuf {
     crate::deps::data_dir().join("presets")
 }
@@ -203,6 +260,29 @@ mod tests {
         assert_eq!(get("Small AV1 10-bit").video_codec, VideoCodec::SvtAv1);
         assert!(get("Music MP3 192").container.audio_only() && get("Music MP3 192").audio_kbps == 192);
         assert_eq!(get("Lossless FLAC").audio_codec, AudioCodec::Flac);
+    }
+
+    #[test]
+    fn every_built_in_preset_has_a_group_and_the_groups_hold_what_they_say() {
+        let all = builtin();
+        let in_group = |g: Group| all.iter().filter(|p| Group::of(&p.name) == Some(g)).map(|p| p.name.as_str()).collect::<Vec<_>>();
+        assert!(all.iter().all(|p| Group::of(&p.name).is_some()), "a preset without a group would not show in the window");
+        assert_eq!(in_group(Group::Web), ["Web 1080p", "Web 720p", "Mobile 480p"]);
+        assert_eq!(in_group(Group::Audio), ["Music MP3 192", "Music AAC 192", "Lossless FLAC"]);
+        assert!(all.iter().filter(|p| Group::of(&p.name) == Some(Group::Audio)).all(|p| p.settings.container.audio_only()));
+        assert_eq!(Group::of("My phone"), None, "a preset of the user's own has no group");
+    }
+
+    #[test]
+    fn a_card_tells_the_format_the_codec_and_the_size_and_nothing_that_cuts_it_short() {
+        let all = builtin();
+        let get = |n: &str| detail(&all.iter().find(|p| p.name == n).unwrap().settings);
+        assert_eq!(get("Web 1080p"), "MP4 \u{b7} H.264 \u{b7} up to 1080p");
+        assert_eq!(get("Mobile 480p"), "MP4 \u{b7} H.264 \u{b7} up to 480p");
+        assert_eq!(get("Archive H.265 10-bit"), "MKV \u{b7} H.265 \u{b7} 10-bit");
+        assert_eq!(get("Music MP3 192"), "MP3 \u{b7} 192 kb/s");
+        assert_eq!(get("Lossless FLAC"), "FLAC \u{b7} lossless");
+        assert!(all.iter().all(|p| detail(&p.settings).chars().count() <= 32), "a card is about 170 points wide");
     }
 
     #[test]

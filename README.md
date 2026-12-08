@@ -12,7 +12,7 @@
 [![Platform: Windows 11 and Linux](https://img.shields.io/badge/platform-Windows%2011%20%C2%B7%20Linux-2b2d31.svg)](#install)
 [![Rust](https://img.shields.io/badge/written%20in-Rust-b7410e.svg)](https://www.rust-lang.org)
 
-<img src="docs/editor.png" alt="Stiva with a video open: the file on the left, the settings on the right" width="760">
+<img src="docs/editor.png" alt="Stiva with a video open: the file on the left, the presets on the right" width="760">
 
 </div>
 
@@ -25,8 +25,8 @@ I wanted a converter that stays close to ffmpeg without making me write command 
 - **Audio.** AAC, MP3, Opus, Vorbis, AC-3, FLAC, copy or none; mono, stereo or 5.1; choice of tracks.
 - **Picture.** Size limit, crop (auto or manual), rotate, flip, deinterlace, detelecine, denoise, sharpen, grayscale and a free ffmpeg filter field.
 - **Subtitles, chapters, time range.** Keep the tracks you want, chapters travel in MKV, encode only a stretch of the file.
-- **Presets.** Eleven built in, your own saved as small JSON files you can export and import.
-- **Queue.** Add files and leave. Pause, stop, run again. It survives closing the program.
+- **Presets.** Eleven built in, shown as cards grouped by purpose (web and mobile, storage, other formats, audio only), your own saved as small JSON files you can export and import. *Customize* opens the full ffmpeg settings under them.
+- **Queue.** Add files and leave. Pause, stop, run again, give every waiting file another preset in one step. It survives closing the program.
 - **When done.** Do nothing, open the folder, close Stiva, sleep or shut down.
 - **System integration.** A notification at the end on both systems, and dropping files onto the window (on Linux not in a native Wayland window, see [Troubleshooting](#troubleshooting)). On Windows also progress on the taskbar button and a per-user installer; on Linux an AppImage.
 
@@ -58,14 +58,14 @@ Stiva is not code signed. See [Troubleshooting](#troubleshooting) if Windows or 
 
 ## Using it
 
-1. Open a file: *Open file*, `Ctrl+O`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
-2. Pick a preset and adjust the tabs (*Container, Sizing, Filters, Video, Audio*). Every option explains itself in a line.
+1. Open one or more files: *Open files*, `Ctrl+O`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
+2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
-4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue.
+4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*.
 
 If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too).
 
-**Presets:** Web 1080p, Web 720p, Mobile 480p, Storage 1080p, Storage 720p, Archive H.265 10-bit, Small AV1 10-bit, WebM VP9 1080p, Music MP3 192, Music AAC 192, Lossless FLAC. *Save as…* keeps your own; *More* exports, imports or deletes them.
+**Presets:** Web 1080p, Web 720p, Mobile 480p, Storage 1080p, Storage 720p, Archive H.265 10-bit, Small AV1 10-bit, WebM VP9 1080p, Music MP3 192, Music AAC 192, Lossless FLAC. Under *Customize*, *Save as…* keeps your own (they appear under *Your presets*); *More* exports, imports or deletes them.
 
 **When done:** sleep and shut down wait 15 and 60 seconds with *Cancel* and *Now*, run only if something was actually finished, and never force other programs. The choice is not remembered between runs. On Linux they ask systemd-logind, as the desktop's own power menu does; if the system wants a password for it (somebody else is logged in), Stiva says it could not.
 

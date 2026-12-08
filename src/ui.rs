@@ -234,6 +234,9 @@ fn focus_ring(ui: &Ui, resp: &Response, shape: FocusShape) {
         FocusShape::Pill(rect) => {
             ui.painter().rect_stroke(rect.expand(3.0), CornerRadius::same(255), stroke, StrokeKind::Middle);
         }
+        FocusShape::Round(rect, radius) => {
+            ui.painter().rect_stroke(rect.expand(3.0), CornerRadius::same(radius + 3), stroke, StrokeKind::Middle);
+        }
         FocusShape::Circle(center, radius) => {
             ui.painter().circle_stroke(center, radius + 3.0, stroke);
         }
@@ -248,6 +251,8 @@ pub fn card_focus_ring(ui: &Ui, resp: &Response) {
 enum FocusShape {
     Card(Rect),
     Pill(Rect),
+    /// A box with the given corner radius, for the controls that are not pills.
+    Round(Rect, u8),
     Circle(Pos2, f32),
 }
 
@@ -381,11 +386,117 @@ pub fn card<R>(ui: &mut Ui, fill: Color32, outline: Stroke, add: impl FnOnce(&mu
         .inner
 }
 
-/// A short label on a dark capsule: codec, size, resolution.
-pub fn chip(ui: &mut Ui, text: &str) {
-    egui::Frame::new().fill(FIELD).corner_radius(CornerRadius::same(255)).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
-        ui.add(egui::Label::new(RichText::new(text).size(T_SMALL).color(MUTED)).extend());
+/// A tab: plain text with a line under the one that is showing. A tab chooses what the window shows; a pill does something.
+pub fn tab(ui: &mut Ui, text: &str, selected: bool) -> Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(T_BODY), TEXT);
+    let pad = vec2(10.0, 7.0);
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + pad * 2.0, Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), selected, text));
+    if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Round(rect, 6));
+        let hot = resp.hovered();
+        ui.painter().galley_with_override_text_color(rect.min + pad, galley, if selected || hot { TEXT } else { MUTED });
+        let line = Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - 2.0), pos2(rect.right() - 4.0, rect.bottom()));
+        if selected {
+            ui.painter().rect_filled(line, CornerRadius::same(1), ACCENT);
+        } else if hot {
+            ui.painter().rect_filled(line, CornerRadius::same(1), EDGE);
+        }
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// A row of tabs with a thin rule under it, across the whole width. What is put in the row after the tabs, at the
+/// right, sits on the same rule.
+pub fn tab_strip<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = ui.available_width();
+    let rule = ui.painter().add(Shape::Noop);
+    let out = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        add(ui)
     });
+    let rect = out.response.rect;
+    ui.painter().set(rule, Shape::hline(rect.left()..=rect.left() + width, rect.bottom() - 0.5, Stroke::new(1.0, LINE)));
+    out.inner
+}
+
+/// One line of text cut at `width` with an ellipsis instead of wrapping.
+fn one_line(painter: &Painter, text: &str, size: f32, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(size), color, width.max(8.0));
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    painter.layout_job(job)
+}
+
+/// A preset to pick: its name, one line on what it makes, and a mark while it is the chosen one. `width` is the
+/// width of the card; the height follows the text.
+pub fn preset_card(ui: &mut Ui, width: f32, name: &str, detail: &str, selected: bool, modified: bool) -> Response {
+    let pad = vec2(12.0, 9.0);
+    let inner = (width - pad.x * 2.0).max(24.0);
+    let painter = ui.painter().clone();
+    let mark = modified.then(|| painter.layout_no_wrap(crate::strings::PRESET_MODIFIED.to_owned(), FontId::proportional(T_SMALL), WARN));
+    let name_width = inner - mark.as_ref().map_or(0.0, |m| m.size().x + 8.0);
+    let name_galley = one_line(&painter, name, T_BODY, if selected { ACCENT_TEXT } else { TEXT }, name_width);
+    let detail_galley = one_line(&painter, detail, T_SMALL, MUTED, inner);
+    let height = pad.y * 2.0 + name_galley.size().y + 2.0 + detail_galley.size().y;
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    resp.widget_info(|| {
+        let spoken = format!("{name}, {detail}{}", if modified { ", modified" } else { "" });
+        WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, spoken)
+    });
+    if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Round(rect, 10));
+        let hot = resp.hovered();
+        let (fill, stroke) = match (selected, hot) {
+            (true, true) => (Color32::from_rgb(0x38, 0x2d, 0x5e), Stroke::new(1.5, ACCENT)),
+            (true, false) => (ACCENT_DIM, Stroke::new(1.5, ACCENT)),
+            (false, true) => (HOVER, Stroke::NONE),
+            (false, false) => (FIELD, Stroke::NONE),
+        };
+        painter.rect(rect, CornerRadius::same(10), fill, stroke, StrokeKind::Inside);
+        painter.galley(rect.min + pad, name_galley.clone(), TEXT);
+        if let Some(m) = mark {
+            painter.galley(pos2(rect.right() - pad.x - m.size().x, rect.top() + pad.y + 1.0), m, WARN);
+        }
+        // On the hovered fill the grey detail would fall under the contrast text needs.
+        let detail_at = rect.min + vec2(pad.x, pad.y + name_galley.size().y + 2.0);
+        painter.galley_with_override_text_color(detail_at, detail_galley, if hot && !selected { TEXT } else { MUTED });
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// A full-width row that opens and closes part of the window: a triangle, the name and, while it is closed, a grey
+/// line saying what is inside.
+pub fn disclosure(ui: &mut Ui, label: &str, detail: &str, open: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), open, label));
+    if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Round(rect, 8));
+        let hot = resp.hovered();
+        if hot {
+            ui.painter().rect_filled(rect, CornerRadius::same(8), FIELD);
+        }
+        paint_chevron(ui.painter(), pos2(rect.left() + 16.0, rect.center().y), open, if hot || open { TEXT } else { MUTED });
+        let name = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(T_BODY), TEXT);
+        let x = rect.left() + 32.0;
+        let name_w = name.size().x;
+        ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - name.size().y / 2.0), name, TEXT);
+        if !open && !detail.is_empty() {
+            let room = rect.right() - (x + name_w + 14.0) - 10.0;
+            let g = one_line(ui.painter(), detail, T_CAPTION, MUTED, room);
+            ui.painter().galley_with_override_text_color(pos2(x + name_w + 14.0, rect.center().y - g.size().y / 2.0), g, MUTED);
+        }
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 fn cross_lines(p: &Painter, c: Pos2, d: f32, stroke: Stroke) {
@@ -421,13 +532,16 @@ pub fn chevron(ui: &mut Ui, open: bool, hot: bool) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let c = rect.center();
+    paint_chevron(ui.painter(), rect.center(), open, if hot || open { TEXT } else { MUTED });
+}
+
+fn paint_chevron(p: &Painter, c: Pos2, open: bool, color: Color32) {
     let pts = if open {
         vec![c + vec2(-4.5, -2.5), c + vec2(4.5, -2.5), c + vec2(0.0, 3.0)]
     } else {
         vec![c + vec2(-2.5, -4.5), c + vec2(3.0, 0.0), c + vec2(-2.5, 4.5)]
     };
-    ui.painter().add(Shape::convex_polygon(pts, if hot || open { TEXT } else { MUTED }, Stroke::NONE));
+    p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
 }
 
 /// A mark that cannot be clicked: a filled box with a tick for what is kept, an empty one for what is left out.
@@ -495,7 +609,6 @@ pub fn empty_icon(ui: &mut Ui, hot: bool) {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
-    Folder,
     Close,
     Minimize,
     Maximize,
@@ -518,39 +631,7 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
             p.rect_stroke(Rect::from_center_size(at(-1.0, 1.0), vec2(8.0, 8.0)), CornerRadius::ZERO, st(1.3), StrokeKind::Middle);
             p.add(Shape::line(vec![at(-2.0, -5.0), at(5.0, -5.0), at(5.0, 2.0)], st(1.3)));
         }
-        Icon::Folder => {
-            p.add(Shape::closed_line(
-                vec![at(-8.0, -5.5), at(-3.0, -5.5), at(-1.0, -3.0), at(8.0, -3.0), at(8.0, 6.0), at(-8.0, 6.0)],
-                st(1.7),
-            ));
-        }
     }
-}
-
-/// A round button with an icon. `label` is what a screen reader says.
-pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool, label: &str) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
-    if ui.is_rect_visible(rect) {
-        focus_ring(ui, &resp, FocusShape::Circle(rect.center(), 17.0));
-        let enabled = ui.is_enabled();
-        let hot = resp.hovered() && enabled;
-        if on {
-            ui.painter().circle_filled(rect.center(), 17.0, ACCENT_DIM);
-        } else if hot {
-            ui.painter().circle_filled(rect.center(), 17.0, FIELD);
-        }
-        let color = match (on, hot) {
-            (true, _) => ACCENT_TEXT,
-            (false, true) => TEXT,
-            _ => MUTED,
-        };
-        draw_icon(ui.painter(), rect.center(), icon, if enabled { color } else { color.gamma_multiply(0.4) });
-    }
-    if resp.hovered() && ui.is_enabled() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
 }
 
 /// A button of the title bar. `danger` turns red when hovered, like the close button of Windows.
@@ -695,29 +776,50 @@ mod tests {
         assert_eq!(edge_at(pos2(7.0, 40.0), r, 6.0), None, "just inside the zone");
     }
 
-    /// Draws every custom control once with accessibility on and returns the buttons a screen reader would meet.
-    fn accessible_buttons() -> Vec<String> {
+    /// Draws every custom control once with accessibility on and returns what a screen reader would meet: the role and
+    /// the name of each button, tab and choice.
+    fn accessible_controls() -> Vec<(Role, String)> {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            pill(ui, "Open file", Kind::Primary, 15.0);
+            pill(ui, "Open files", Kind::Primary, 15.0);
             pill(ui, "Browse", Kind::Selected, 14.0);
             queue_button(ui, "Queue", 3, 0.0);
             close(ui, "Dismiss");
-            icon_button(ui, Icon::Folder, false, "Open folder");
             window_button(ui, Icon::Close, true, "Close window");
+            tab(ui, "Video", true);
+            tab(ui, "Audio", false);
+            preset_card(ui, 200.0, "Web 1080p", "MP4 \u{b7} H.264", true, true);
+            preset_card(ui, 200.0, "Web 720p", "MP4 \u{b7} H.264", false, false);
+            disclosure(ui, "Customize", "MP4", false);
         });
         out.textures_delta.clear();
         let update = out.platform_output.accesskit_update.take().expect("accessibility is on");
-        update.nodes.iter().filter(|(_, n)| n.role() == Role::Button).map(|(_, n)| n.label().unwrap_or_default().to_owned()).collect()
+        update
+            .nodes
+            .iter()
+            .filter(|(_, n)| matches!(n.role(), Role::Button | Role::Tab | Role::RadioButton))
+            .map(|(_, n)| (n.role(), n.label().unwrap_or_default().to_owned()))
+            .collect()
     }
 
     #[test]
     fn every_custom_control_has_a_name_for_a_screen_reader() {
-        let names = accessible_buttons();
-        for want in ["Open file", "Browse", "Queue (3)", "Dismiss", "Open folder", "Close window"] {
-            assert!(names.iter().any(|n| n == want), "no button named {want:?}, found {names:?}");
+        let found = accessible_controls();
+        for (role, want) in [
+            (Role::Button, "Open files"),
+            (Role::Button, "Browse"),
+            (Role::Button, "Queue (3)"),
+            (Role::Button, "Dismiss"),
+            (Role::Button, "Close window"),
+            (Role::Button, "Customize"),
+            (Role::Tab, "Video"),
+            (Role::Tab, "Audio"),
+            (Role::RadioButton, "Web 1080p, MP4 \u{b7} H.264, modified"),
+            (Role::RadioButton, "Web 720p, MP4 \u{b7} H.264"),
+        ] {
+            assert!(found.iter().any(|(r, n)| *r == role && n == want), "no {role:?} named {want:?}, found {found:?}");
         }
-        assert!(names.iter().all(|n| !n.is_empty()), "a button without a name: {names:?}");
+        assert!(found.iter().all(|(_, n)| !n.is_empty()), "a control without a name: {found:?}");
     }
 }

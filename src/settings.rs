@@ -56,6 +56,11 @@ pub struct Settings {
     pub window: Option<WindowGeom>,
     /// How large the text is: 1.0 is the normal size, changed with Ctrl+plus and Ctrl+minus.
     pub zoom: Option<f32>,
+    /// The Customize section of the window is open.
+    pub customize: bool,
+    /// There was no settings file: this is the first start, and the window begins from a preset.
+    #[serde(skip)]
+    pub fresh: bool,
 }
 
 fn file() -> PathBuf {
@@ -64,7 +69,10 @@ fn file() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Settings {
-        std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        std::fs::read_to_string(file())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| Settings { fresh: true, ..Default::default() })
     }
 
     pub fn save(&self) {

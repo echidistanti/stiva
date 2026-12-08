@@ -116,11 +116,10 @@ pub enum QueueTab {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
-    Container,
-    Sizing,
-    Filters,
+    Output,
     Video,
     Audio,
+    Filters,
 }
 
 pub struct Run {
@@ -295,10 +294,9 @@ impl App {
             src: Src::Empty,
             tab: match (cfg!(debug_assertions), std::env::var("STIVA_TAB").as_deref()) {
                 (true, Ok("audio")) => Tab::Audio,
-                (true, Ok("container")) => Tab::Container,
-                (true, Ok("sizing")) => Tab::Sizing,
+                (true, Ok("video")) => Tab::Video,
                 (true, Ok("filters")) => Tab::Filters,
-                _ => Tab::Video,
+                _ => Tab::Output,
             },
             page: Page::Editor,
             qtab: QueueTab::Queued,
@@ -344,6 +342,11 @@ impl App {
             auto_encode: cfg!(debug_assertions) && std::env::var_os("STIVA_AUTOENCODE").is_some(),
             debug_second: if cfg!(debug_assertions) { std::env::var_os("STIVA_SECOND").map(PathBuf::from) } else { None },
         };
+        // The first start begins from the preset most people want, so a preset is chosen before anything is touched.
+        if app.set.fresh {
+            app.apply_preset("Web 1080p");
+            app.set.fresh = false;
+        }
         app.start_setup(false);
         app
     }
@@ -744,11 +747,6 @@ impl App {
         }
     }
 
-    /// How many files the Encode button would work through: the open one and everything waiting.
-    pub fn to_encode(&self) -> usize {
-        self.queue.waiting() + usize::from(matches!(self.src, Src::Ready(_)))
-    }
-
     /// The Encode button: the file in the window goes to the front of the queue, so it is the first one done.
     /// Says whether the queue is being worked through now; when the file could not join it, the window stays as it is.
     pub fn encode(&mut self) -> bool {
@@ -892,6 +890,34 @@ impl App {
 
     pub fn is_builtin(&self, name: &str) -> bool {
         self.builtin.iter().any(|p| p.name == name)
+    }
+
+    /// The name of the preset these settings are, if they are one.
+    pub fn preset_name_for(&self, st: &EncodeSettings) -> Option<&str> {
+        self.builtin.iter().chain(self.user_presets.iter()).find(|p| &p.settings == st).map(|p| p.name.as_str())
+    }
+
+    /// Gives every file that is still waiting the settings of a preset. A file the preset cannot be applied to stays
+    /// as it was and is listed among those not changed.
+    pub fn change_waiting_preset(&mut self, name: &str) {
+        let Some(p) = self.preset(name).cloned() else { return };
+        let ids: Vec<u64> = self.queue.items.iter().filter(|i| matches!(i.state, State::Waiting)).map(|i| i.id).collect();
+        self.refused.clear();
+        for id in ids {
+            let Some(old) = self.queue.get(id).map(|i| i.job.clone()) else { continue };
+            match self.job_for(&old.src, old.audio_sel.clone(), old.sub_sel.clone(), old.range, &p.settings) {
+                Ok(job) => {
+                    if let Some(item) = self.queue.get_mut(id) {
+                        item.job = job;
+                    }
+                }
+                Err(why) => {
+                    let file = old.src.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.refused.push((file, why));
+                }
+            }
+        }
+        self.queue_save();
     }
 
     /// The settings have moved away from the preset they started from.
