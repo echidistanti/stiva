@@ -41,10 +41,11 @@ pub const CHOOSE_FOLDER: &str = "Choose a folder with ffmpeg";
 
 // Source
 pub const DROP_TITLE: &str = "Drop one or more videos here";
-pub const DROP_BODY: &str = "or press Open files. Any video or audio file that ffmpeg can read works.";
+pub const DROP_BODY: &str = "or press Open files, or paste their paths with Ctrl+V. Any video or audio file that ffmpeg can read works.";
 // Where a file cannot be dropped on the window (native Wayland), the same card without the invitation.
 pub const OPEN_TITLE: &str = "Open videos";
-pub const OPEN_BODY: &str = "Press Open files or Ctrl+O. Any video or audio file that ffmpeg can read works.";
+pub const OPEN_BODY: &str =
+    "Press Open files or Ctrl+O, or paste file paths with Ctrl+V. Any video or audio file that ffmpeg can read works.";
 pub const DROP_RELEASE: &str = "Release to open";
 pub const READING: &str = "Reading";
 pub const CLOSE_SOURCE: &str = "Close this file";
@@ -171,8 +172,10 @@ pub const TO_EDITOR: &str = "Back to the file";
 pub const TAB_QUEUED: &str = "Queued";
 pub const TAB_COMPLETED: &str = "Completed";
 pub const QUEUE_EMPTY_TITLE: &str = "Nothing is waiting";
-pub const QUEUE_EMPTY: &str = "Pick a preset, then drop several files on the window, or open one and press Add to queue.";
-pub const QUEUE_EMPTY_NO_DROP: &str = "Pick a preset, then choose several files at once, or open one and press Add to queue.";
+pub const QUEUE_EMPTY: &str =
+    "Pick a preset, then drop several files on the window or paste their paths with Ctrl+V, or open one and press Add to queue.";
+pub const QUEUE_EMPTY_NO_DROP: &str =
+    "Pick a preset, then choose several files at once or paste their paths with Ctrl+V, or open one and press Add to queue.";
 pub const COMPLETED_EMPTY: &str = "Nothing has finished yet.";
 pub const CLEAR_COMPLETED: &str = "Clear completed";
 pub const WAITING: &str = "Waiting";

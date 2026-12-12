@@ -641,7 +641,11 @@ impl App {
     pub fn open_files(&mut self, paths: Vec<PathBuf>) {
         match paths.as_slice() {
             [] => {}
-            [one] => self.load_source(one.clone()),
+            [one] => {
+                // Opened to be set up: shown in the editor even if the queue was on screen.
+                self.load_source(one.clone());
+                self.page = Page::Editor;
+            }
             _ => self.add_many(paths),
         }
     }

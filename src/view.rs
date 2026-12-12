@@ -1043,6 +1043,19 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Enter)) && self.can_encode() {
             actions.push(Action::Encode);
         }
+        // Ctrl+V with file paths opens them, as a drop would; text pasted into a field is for the field.
+        if !ctx.egui_wants_keyboard_input() {
+            let pasted: Vec<PathBuf> = ctx.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| if let egui::Event::Paste(t) = e { Some(platform::pasted_paths(t)) } else { None })
+                    .flatten()
+                    .collect()
+            });
+            if !pasted.is_empty() {
+                self.open_files(pasted.into_iter().filter(|p| p.is_file()).collect());
+            }
+        }
         let idle = !ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.focused().is_none());
         if idle && let Some(run) = &self.run {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {

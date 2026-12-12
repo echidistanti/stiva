@@ -65,6 +65,40 @@ pub fn drop_works() -> bool {
     }
 }
 
+/// The files named in pasted text, which is what Ctrl+V offers where a drop cannot arrive: one per line, with
+/// or without quotes (Windows' "Copy as path"), or as file:// addresses (what file managers on Linux copy).
+pub fn pasted_paths(text: &str) -> Vec<std::path::PathBuf> {
+    text.lines()
+        .map(|l| l.trim().trim_matches('"').trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| match l.strip_prefix("file://") {
+            // file:///home/x or file://localhost/home/x
+            Some(rest) => percent_decode(rest.strip_prefix("localhost").unwrap_or(rest)).into(),
+            None => l.into(),
+        })
+        .collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(not(windows))]
 fn drop_possible(wayland_session: bool, x11_chosen: bool) -> bool {
     !wayland_session || x11_chosen
@@ -417,6 +451,19 @@ mod tests {
     fn a_notification_and_a_reveal_reach_the_bus() {
         imp::show("Encoding finished", "2 files done · -41% & <more>").unwrap();
         imp::show_item(std::path::Path::new("/home/me/My Videos/a b.mkv")).unwrap();
+    }
+
+    #[test]
+    fn pasted_text_becomes_paths() {
+        use std::path::PathBuf;
+        let got = pasted_paths(
+            "\"C:\\Videos\\One.mkv\"\r\nfile:///home/e/My%20Videos/Due%20%C3%A8.mp4\n\n# comment\nfile://localhost/tmp/x.mov\n  /a/b.avi  ",
+        );
+        let want: Vec<PathBuf> =
+            ["C:\\Videos\\One.mkv", "/home/e/My Videos/Due è.mp4", "/tmp/x.mov", "/a/b.avi"].iter().map(PathBuf::from).collect();
+        assert_eq!(got, want);
+        assert_eq!(percent_decode("a%2"), "a%2", "a cut escape is kept as it is");
+        assert!(pasted_paths("  \n\n").is_empty());
     }
 
     #[cfg(unix)]

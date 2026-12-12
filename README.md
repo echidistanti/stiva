@@ -28,7 +28,7 @@ I wanted a converter that stays close to ffmpeg without making me write command 
 - **Presets.** Eleven built in, shown as cards grouped by purpose (web and mobile, storage, other formats, audio only), your own saved as small JSON files you can export and import. *Customize* opens the full ffmpeg settings under them.
 - **Queue.** Add files and leave. Pause, stop, run again, give every waiting file another preset in one step. It survives closing the program.
 - **When done.** Do nothing, open the folder, close Stiva, sleep or shut down.
-- **System integration.** A notification at the end on both systems, and dropping files onto the window (on Linux not in a native Wayland window, see [Troubleshooting](#troubleshooting)). On Windows also progress on the taskbar button and a per-user installer; on Linux an AppImage.
+- **System integration.** A notification at the end on both systems, dropping files onto the window (on Linux not in a native Wayland window, see [Troubleshooting](#troubleshooting)) and pasting paths copied in a file manager with `Ctrl+V`. On Windows also progress on the taskbar button and a per-user installer; on Linux an AppImage.
 
 <table>
 <tr>
@@ -58,12 +58,12 @@ Stiva is not code signed. See [Troubleshooting](#troubleshooting) if Windows or 
 
 ## Using it
 
-1. Open one or more files: *Open files*, `Ctrl+O`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
+1. Open one or more files: *Open files*, `Ctrl+O`, paths copied in your file manager and pasted with `Ctrl+V`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
 2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
 4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*.
 
-If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too).
+If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+V` open the paths on the clipboard, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too).
 
 **Presets:** Web 1080p, Web 720p, Mobile 480p, Storage 1080p, Storage 720p, Archive H.265 10-bit, Small AV1 10-bit, WebM VP9 1080p, Music MP3 192, Music AAC 192, Lossless FLAC. Under *Customize*, *Save as…* keeps your own (they appear under *Your presets*); *More* exports, imports or deletes them.
 
@@ -114,7 +114,7 @@ More than a hundred automated tests run on Linux, including real ffmpeg encodes 
 - **SmartScreen or Defender warns, or removes the exe.** Stiva is new and unsigned, and it downloads and unpacks a program, which heuristics look at. SmartScreen: *More info → Run anyway*. Defender: *Protection history → restore → Allow on device*, then report a false positive at [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/en-us/wdsi/filesubmission). The source is here and `cargo build --release` produces the same program.
 - **ffmpeg will not download.** Check proxy or antivirus and retry, or point Stiva to your own ffmpeg folder (it needs `ffmpeg` and `ffprobe`, with `.exe` on Windows).
 - **A hardware encoder is missing.** See [Hardware encoders](#hardware-encoders): what each needs, and the usual causes (Fedora's codecs, a missing `libva`, no access to the graphics device, a chip without AV1).
-- **Dropping a file on the window does nothing (Linux).** On Wayland the window library does not pass dropped files on; only X11 does. Use *Open file*, which always works. To get the drop back, start Stiva with `STIVA_X11=1`: on a desktop that has XWayland (COSMIC, GNOME, KDE) it then opens through X11. On COSMIC that window flashes now and then and can look soft on a scaled screen, which is why native Wayland is the default.
+- **Dropping a file on the window does nothing (Linux).** On Wayland the window library does not pass dropped files on; only X11 does. Use *Open file*, which always works, or copy the files in your file manager and press `Ctrl+V` in Stiva. To get the drop back, start Stiva with `STIVA_X11=1`: on a desktop that has XWayland (COSMIC, GNOME, KDE) it then opens through X11. On COSMIC that window flashes now and then and can look soft on a scaled screen, which is why native Wayland is the default.
 - **The AppImage does not start (Linux).** Most often FUSE 2 is missing: install `libfuse2` (`libfuse2t64` on Ubuntu 24.04), or run it as `./stiva-<version>-linux-x86_64.AppImage --appimage-extract-and-run`. If a file dialog never opens, your desktop has no `xdg-desktop-portal`; install the one for it.
 - **The system's ffmpeg lacks an encoder (Linux).** Distributions sometimes build ffmpeg without x264, x265 or SVT-AV1. *Options → ffmpeg → Download ffmpeg* fetches the full build.
 - **An encode failed.** The job's *Log* panel starts with the exact ffmpeg command and ends with what ffmpeg objected to. *Run again* retries it.
