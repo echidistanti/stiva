@@ -125,6 +125,9 @@ pub const OPT_UPDATE_TIP: &str = "Replaces the downloaded ffmpeg with the curren
 // Encoding strip
 pub const ENCODING: &str = "Encoding";
 pub const LOG: &str = "Log";
+pub const COPY_LOG: &str = "Copy log";
+pub const LOG_COPIED: &str = "Copied";
+pub const COPY_LOG_TIP: &str = "The whole log, ffmpeg command first, to paste into a text editor or a bug report";
 pub const DONE: &str = "Done";
 pub const FAILED: &str = "It did not work";
 pub const STOPPED: &str = "Stopped. The unfinished file was removed.";

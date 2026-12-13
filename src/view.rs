@@ -1836,6 +1836,18 @@ fn log_box(ui: &mut egui::Ui, lines: &[String], open: bool, id: &str) {
         return;
     }
     egui::CollapsingHeader::new(RichText::new(s::LOG).size(ui::T_CAPTION).color(ui::MUTED)).id_salt(id).default_open(open).show(ui, |ui| {
+        // The box shows a few lines in small type; the copy is all of it, to read or send somewhere else.
+        let copied_at = egui::Id::NULL.with(id).with("copied");
+        let now = ui.input(|i| i.time);
+        let left = ui.data(|d| d.get_temp::<f64>(copied_at)).map(|t| COPIED_FOR - (now - t)).filter(|l| *l > 0.0);
+        let label = if left.is_some() { s::LOG_COPIED } else { s::COPY_LOG };
+        if ui::pill(ui, label, ui::Kind::Soft, ui::T_CAPTION).on_hover_text(s::COPY_LOG_TIP).clicked() {
+            ui.ctx().copy_text(lines.join("\n"));
+            ui.data_mut(|d| d.insert_temp(copied_at, now));
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR));
+        } else if let Some(l) = left {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(l));
+        }
         let row = 16.0;
         // A quarter of the window at most, so a small window or large text never leaves the editor without room.
         let most = (ui.ctx().content_rect().height() * 0.25).clamp(48.0, 150.0);
@@ -1852,6 +1864,8 @@ fn log_box(ui: &mut egui::Ui, lines: &[String], open: bool, id: &str) {
     });
 }
 
+/// How long "Copy log" says "Copied", in seconds.
+const COPIED_FOR: f64 = 2.0;
 /// From this width of the work area the file and the settings sit side by side.
 const WIDE_AT: f32 = 960.0;
 /// The narrowest a preset card is made before the grid takes one column fewer.
