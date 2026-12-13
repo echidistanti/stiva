@@ -247,9 +247,17 @@ fn args_for(job: &Job, pass: Pass) -> Vec<OsString> {
                 }
             }
         }
-        if !subs.is_empty() {
-            // MP4 holds only its own kind of text subtitles; MKV takes them as they are.
-            o(&["-c:s", if st.container == Container::Mp4 { "mov_text" } else { "copy" }]);
+        if st.container == Container::Mp4 && !subs.is_empty() {
+            // MP4 holds only its own kind of text subtitles.
+            o(&["-c:s", "mov_text"]);
+        } else if !subs.is_empty() {
+            // MKV takes them as they are, except that same MP4 kind, which it cannot hold: that becomes SRT.
+            o(&["-c:s", "copy"]);
+            for (k, pos) in subs.iter().enumerate() {
+                if job.src.subs[*pos].codec == "mov_text" {
+                    o(&[&format!("-c:s:{k}"), "srt"]);
+                }
+            }
         }
         if matches!(st.container, Container::Mp4 | Container::M4a) {
             o(&["-movflags", "+faststart"]);
@@ -1283,6 +1291,12 @@ mod tests {
         mkv.settings.container = Container::Mkv;
         let l = line(&mkv);
         assert!(l.contains("-map 0:s:1") && l.contains("-c:s copy"), "pictures of text fit MKV: {l}");
+        assert!(!l.contains("srt"), "{l}");
+        let mut from_mp4 = mkv.clone();
+        from_mp4.src.subs = vec![sub("subrip"), sub("mov_text"), sub("mov_text")];
+        from_mp4.sub_sel = vec![0, 2];
+        let l = line(&from_mp4);
+        assert!(l.contains("-c:s copy -c:s:1 srt") && !l.contains("-c:s:0"), "MP4's own subtitles become SRT in MKV: {l}");
         let mut webm = mp4.clone();
         webm.settings = EncodeSettings { container: Container::WebM, ..Default::default() };
         webm.settings.normalize();
@@ -1512,6 +1526,14 @@ mod tests {
             Job { src: src.clone(), audio_sel: vec![], sub_sel: vec![1], settings: s.clone(), range: None, out: dir.join("one.mp4") },
         );
         assert_eq!(got.subs.iter().map(|t| t.lang.as_str()).collect::<Vec<_>>(), ["eng"]);
+        // From that MP4, whose subtitles are its own kind, to MKV, which cannot hold them as they are.
+        let mp4 = crate::probe::run(&tools.ffprobe, &dir.join("one.mp4")).unwrap();
+        assert_eq!(mp4.subs[0].codec, "mov_text");
+        let mut k = s.clone();
+        k.container = Container::Mkv;
+        k.normalize();
+        let got = made(&tools, Job { src: mp4, audio_sel: vec![], sub_sel: vec![0], settings: k, range: None, out: dir.join("back.mkv") });
+        assert_eq!((got.subs.len(), got.subs[0].codec.as_str(), got.subs[0].lang.as_str()), (1, "subrip", "eng"));
         // None.
         let got = made(&tools, Job { src, audio_sel: vec![], sub_sel: vec![], settings: s, range: None, out: dir.join("none.mp4") });
         assert!(got.subs.is_empty());
