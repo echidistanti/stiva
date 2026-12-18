@@ -161,8 +161,13 @@ pub const DONE: &str = "Done";
 pub const FAILED: &str = "It did not work";
 pub const STOPPED: &str = "Stopped. The unfinished file was removed.";
 pub const SKIPPED: &str = "Skipped, the file is already there:";
-pub const OPEN: &str = "Open";
-pub const SHOW: &str = "Show";
+/// Opens the finished file in the program the system plays it with.
+pub const PLAY: &str = "Play";
+/// Opens the folder that holds the finished file, with the file selected.
+#[cfg(not(target_os = "macos"))]
+pub const SHOW_IN_FOLDER: &str = "Show in folder";
+#[cfg(target_os = "macos")]
+pub const SHOW_IN_FOLDER: &str = "Show in Finder";
 pub const DISMISS: &str = "Dismiss";
 
 // Existing file

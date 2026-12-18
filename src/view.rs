@@ -898,10 +898,10 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 right(ui, actions);
                 if let Report::Done { out, .. } = report {
-                    if ui::button(ui, s::OPEN, ui::Kind::Primary).clicked() {
+                    if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
                         actions.push(Action::OpenFile(out.clone()));
                     }
-                    if ui::button(ui, s::SHOW, ui::Kind::Soft).clicked() {
+                    if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
                         actions.push(Action::Reveal(out.clone()));
                     }
                 }
@@ -1215,10 +1215,10 @@ impl App {
                         if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
                             actions.push(Action::RemoveItem(id));
                         }
-                        if ui::button(ui, s::OPEN, ui::Kind::Primary).clicked() {
+                        if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
                             actions.push(Action::OpenFile(out.clone()));
                         }
-                        if ui::button(ui, s::SHOW, ui::Kind::Soft).clicked() {
+                        if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
                             actions.push(Action::Reveal(out.clone()));
                         }
                     }
