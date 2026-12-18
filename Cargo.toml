@@ -2,7 +2,7 @@
 name = "stiva"
 version = "0.3.3"
 edition = "2024"
-description = "Video transcoder for Windows and Linux with a queue and presets. ffmpeg does the work."
+description = "Video transcoder for Windows, Linux and macOS with a queue and presets. ffmpeg does the work."
 license = "MIT"
 repository = "https://github.com/echidistanti/stiva"
 
@@ -35,10 +35,13 @@ raw-window-handle = "0.6"
 windows-registry = "0.6"
 
 [target.'cfg(not(windows))'.dependencies]
-# Notifications, sleep and shutdown, and showing a file in the file manager all go over D-Bus. Same major as the one
-# the file dialogs (rfd) already bring. libc is for pausing ffmpeg.
-zbus = "5"
+# For pausing ffmpeg.
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Notifications, sleep and shutdown, and showing a file in the file manager all go over D-Bus. Same major as the one
+# the file dialogs (rfd) already bring.
+zbus = "5"
 # To ask for the X11 backend; the same version eframe already uses, with the X11 feature it already turns on.
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 

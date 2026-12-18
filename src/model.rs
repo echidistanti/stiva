@@ -65,7 +65,7 @@ impl Container {
         match self {
             Container::Mp4 | Container::Mkv => &[
                 X264, X265, SvtAv1, Vp9, H264Amf, HevcAmf, Av1Amf, H264Nvenc, HevcNvenc, Av1Nvenc, H264Qsv, HevcQsv, Av1Qsv, H264Vaapi,
-                HevcVaapi, Av1Vaapi,
+                HevcVaapi, Av1Vaapi, H264Vt, HevcVt,
             ],
             Container::WebM => &[Vp9, SvtAv1, Av1Amf, Av1Nvenc, Av1Qsv, Av1Vaapi],
             _ => &[],
@@ -193,14 +193,17 @@ pub enum VideoCodec {
     H264Vaapi,
     HevcVaapi,
     Av1Vaapi,
+    // VideoToolbox, the media engine of the Apple chips.
+    H264Vt,
+    HevcVt,
 }
 
 impl VideoCodec {
-    pub const ALL: [VideoCodec; 16] = {
+    pub const ALL: [VideoCodec; 18] = {
         use VideoCodec::*;
         [
             X264, X265, SvtAv1, Vp9, H264Amf, HevcAmf, Av1Amf, H264Nvenc, HevcNvenc, Av1Nvenc, H264Qsv, HevcQsv, Av1Qsv, H264Vaapi,
-            HevcVaapi, Av1Vaapi,
+            HevcVaapi, Av1Vaapi, H264Vt, HevcVt,
         ]
     };
 
@@ -222,6 +225,8 @@ impl VideoCodec {
             VideoCodec::H264Vaapi => "H.264 (VA-API)",
             VideoCodec::HevcVaapi => "H.265 (VA-API)",
             VideoCodec::Av1Vaapi => "AV1 (VA-API)",
+            VideoCodec::H264Vt => "H.264 (Apple VideoToolbox)",
+            VideoCodec::HevcVt => "H.265 (Apple VideoToolbox)",
         }
     }
 
@@ -244,6 +249,8 @@ impl VideoCodec {
             VideoCodec::H264Vaapi => "h264_vaapi",
             VideoCodec::HevcVaapi => "hevc_vaapi",
             VideoCodec::Av1Vaapi => "av1_vaapi",
+            VideoCodec::H264Vt => "h264_videotoolbox",
+            VideoCodec::HevcVt => "hevc_videotoolbox",
         }
     }
 
@@ -253,7 +260,7 @@ impl VideoCodec {
 
     /// Whether 10-bit is worth testing: H.264 on a graphics chip is 8-bit only in practice.
     pub fn can_ten_bit(self) -> bool {
-        !matches!(self, VideoCodec::H264Amf | VideoCodec::H264Nvenc | VideoCodec::H264Qsv | VideoCodec::H264Vaapi)
+        !matches!(self, VideoCodec::H264Amf | VideoCodec::H264Nvenc | VideoCodec::H264Qsv | VideoCodec::H264Vaapi | VideoCodec::H264Vt)
     }
 
     /// VA-API takes its pictures in the graphics chip's own memory, so it needs a device and an upload step.
@@ -261,9 +268,10 @@ impl VideoCodec {
         matches!(self, VideoCodec::H264Vaapi | VideoCodec::HevcVaapi | VideoCodec::Av1Vaapi)
     }
 
-    /// Whether the encoder has a speed setting to offer. VA-API has none that every driver understands.
+    /// Whether the encoder has a speed setting to offer. VA-API has none that every driver understands, and
+    /// VideoToolbox picks its own.
     pub fn has_speed(self) -> bool {
-        !self.is_vaapi()
+        !self.is_vaapi() && !matches!(self, VideoCodec::H264Vt | VideoCodec::HevcVt)
     }
 
     /// The filter that moves the picture to the graphics chip, put last in the chain; none for the others.
@@ -281,7 +289,15 @@ impl VideoCodec {
     }
 
     pub fn is_hevc(self) -> bool {
-        matches!(self, VideoCodec::X265 | VideoCodec::HevcAmf | VideoCodec::HevcNvenc | VideoCodec::HevcQsv | VideoCodec::HevcVaapi)
+        matches!(
+            self,
+            VideoCodec::X265
+                | VideoCodec::HevcAmf
+                | VideoCodec::HevcNvenc
+                | VideoCodec::HevcQsv
+                | VideoCodec::HevcVaapi
+                | VideoCodec::HevcVt
+        )
     }
 
     /// The tag an H.265 video needs in MP4 for Apple players and Windows' own player to recognise it. VA-API
@@ -298,6 +314,7 @@ impl VideoCodec {
             SvtAv1 | Vp9 => (0, 63),
             Av1Amf | Av1Vaapi => (0, 255),
             H264Qsv | HevcQsv | Av1Qsv => (1, 51),
+            H264Vt | HevcVt => (0, 99),
         }
     }
 
@@ -316,6 +333,7 @@ impl VideoCodec {
             H264Vaapi => 26,
             HevcVaapi => 28,
             Av1Vaapi => 110,
+            H264Vt | HevcVt => 40,
         }
     }
 
@@ -329,7 +347,7 @@ impl VideoCodec {
             H264Amf | HevcAmf | Av1Amf => &["quality", "balanced", "speed"],
             H264Nvenc | HevcNvenc | Av1Nvenc => &["p7", "p6", "p5", "p4", "p3", "p2", "p1"],
             H264Qsv | HevcQsv | Av1Qsv => &["veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast"],
-            H264Vaapi | HevcVaapi | Av1Vaapi => &["default"],
+            H264Vaapi | HevcVaapi | Av1Vaapi | H264Vt | HevcVt => &["default"],
         }
     }
 
@@ -342,7 +360,7 @@ impl VideoCodec {
             H264Amf | HevcAmf | Av1Amf => "balanced",
             H264Nvenc | HevcNvenc | Av1Nvenc => "p5",
             H264Qsv | HevcQsv | Av1Qsv => "medium",
-            H264Vaapi | HevcVaapi | Av1Vaapi => "default",
+            H264Vaapi | HevcVaapi | Av1Vaapi | H264Vt | HevcVt => "default",
         }
     }
 
@@ -361,6 +379,9 @@ impl VideoCodec {
         let mut add = |items: &[&str]| a.extend(items.iter().map(|s| s.to_string()));
         match (rate, self) {
             (Rate::Quality(q), _) => {
+                // VideoToolbox counts quality the other way round, 1 to 100 with 100 the best: the scale shown is
+                // turned over so that lower is better here too, as everywhere else in Stiva.
+                let vt_quality = (100 - q.min(99)).to_string();
                 let q = q.to_string();
                 match self {
                     X264 => add(&["-preset", preset, "-crf", &q]),
@@ -374,6 +395,8 @@ impl VideoCodec {
                     H264Qsv | HevcQsv | Av1Qsv => add(&["-preset", preset, "-global_quality", &q]),
                     // A constant quantizer, as with AMF. The picture is moved to the chip by a filter, see `upload_filter`.
                     H264Vaapi | HevcVaapi | Av1Vaapi => add(&["-rc_mode", "CQP", "-qp", &q]),
+                    // Constant quality, which only the Apple chips offer (not the Intel Macs).
+                    H264Vt | HevcVt => add(&["-q:v", &vt_quality]),
                 }
             }
             (Rate::Kbps(k), _) => {
@@ -387,6 +410,7 @@ impl VideoCodec {
                     }
                     H264Qsv | HevcQsv | Av1Qsv => add(&["-preset", preset, "-b:v", &avg, "-maxrate", &peak]),
                     H264Vaapi | HevcVaapi | Av1Vaapi => add(&["-b:v", &avg, "-maxrate", &peak]),
+                    H264Vt | HevcVt => add(&["-b:v", &avg]),
                 }
             }
         }
@@ -396,6 +420,9 @@ impl VideoCodec {
         }
         if self == X265 {
             add(&["-x265-params", "log-level=error"]);
+        }
+        if self == HevcVt && bits >= 10 {
+            add(&["-profile:v", "main10"]);
         }
         a
     }
@@ -733,6 +760,20 @@ mod tests {
             Container::Mp4.video_codecs().contains(&VideoCodec::H264Vaapi)
                 && Container::WebM.video_codecs().contains(&VideoCodec::Av1Vaapi)
         );
+    }
+
+    #[test]
+    fn videotoolbox_turns_the_quality_scale_over_and_has_no_speed_setting() {
+        use VideoCodec::{H264Vt, HevcVt};
+        for c in [H264Vt, HevcVt] {
+            assert!(c.is_hardware() && !c.has_speed() && !c.can_two_pass() && c.upload_filter(10).is_none(), "{c:?}");
+            assert_eq!(c.args(Rate::Quality(40), "default", 8)[2..], ["-q:v", "60", "-pix_fmt", "nv12"], "{c:?}");
+            assert_eq!(c.args(Rate::Quality(0), "default", 8)[3], "100", "lowest on the scale is the best");
+            assert_eq!(c.args(Rate::Kbps(2000), "default", 8)[2..], ["-b:v", "2000k", "-pix_fmt", "nv12"], "{c:?}");
+        }
+        assert!(!H264Vt.can_ten_bit() && HevcVt.can_ten_bit() && HevcVt.is_hevc() && HevcVt.mp4_tag() == Some("hvc1"));
+        assert_eq!(HevcVt.args(Rate::Quality(40), "default", 10)[2..], ["-q:v", "60", "-pix_fmt", "p010le", "-profile:v", "main10"]);
+        assert!(Container::Mp4.video_codecs().contains(&HevcVt) && !Container::WebM.video_codecs().contains(&HevcVt));
     }
 
     #[test]

@@ -1968,8 +1968,11 @@ impl eframe::App for App {
         self.power_modal(&ctx, &mut actions);
         self.preset_modals(&ctx);
         self.quit_modal(&ctx);
-        ui::border(&ctx);
-        ui::resize_edges(&ctx);
+        // On macOS the system's frame draws the edge and does the resizing.
+        if !cfg!(target_os = "macos") {
+            ui::border(&ctx);
+            ui::resize_edges(&ctx);
+        }
         for a in actions {
             self.handle(a);
         }

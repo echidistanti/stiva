@@ -1,6 +1,20 @@
 //! Every piece of text the window shows lives here, so a translation touches one file.
 //! Text that depends on values (numbers, names) is built where it is shown, from these pieces.
 
+/// How big the ffmpeg download is outside Windows, in MB: two zips on macOS, one bigger archive on Linux.
+#[cfg(target_os = "macos")]
+macro_rules! ff_mb {
+    () => {
+        "60"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! ff_mb {
+    () => {
+        "150"
+    };
+}
+
 pub const APP_NAME: &str = "Stiva";
 pub const MINIMIZE: &str = "Minimize";
 pub const MAXIMIZE: &str = "Maximize";
@@ -20,7 +34,8 @@ pub const SETUP_TITLE: &str = "Setting things up";
 #[cfg(windows)]
 pub const SETUP_BODY: &str = "Stiva converts video with ffmpeg. It is downloaded once, about 75 MB, and checked before it is used.";
 #[cfg(not(windows))]
-pub const SETUP_BODY: &str = "Stiva converts video with ffmpeg. It is downloaded once, about 150 MB, and checked before it is used.";
+pub const SETUP_BODY: &str =
+    concat!("Stiva converts video with ffmpeg. It is downloaded once, about ", ff_mb!(), " MB, and checked before it is used.");
 #[cfg(not(windows))]
 pub const SETUP_FOUND_TITLE: &str = "ffmpeg is already installed";
 #[cfg(not(windows))]
@@ -28,20 +43,28 @@ pub const SETUP_FOUND_BODY: &str = "Stiva can work with the copy this system has
 #[cfg(not(windows))]
 pub const SETUP_USE_THIS: &str = "Use this one";
 #[cfg(not(windows))]
-pub const SETUP_DOWNLOAD_FULL: &str = "Download the full build (about 150 MB)";
+pub const SETUP_DOWNLOAD_FULL: &str = concat!("Download the full build (about ", ff_mb!(), " MB)");
 #[cfg(not(windows))]
 pub const SETUP_NONE_TITLE: &str = "ffmpeg is not installed";
 #[cfg(not(windows))]
-pub const SETUP_NONE_BODY: &str = "Stiva needs ffmpeg and ffprobe. It can download a full build, about 150 MB, checked before it is used. Or install ffmpeg with your package manager and press Try again.";
+pub const SETUP_NONE_BODY: &str = concat!(
+    "Stiva needs ffmpeg and ffprobe. It can download a full build, about ",
+    ff_mb!(),
+    " MB, checked before it is used. Or install ffmpeg with your package manager and press Try again."
+);
 #[cfg(not(windows))]
-pub const SETUP_DOWNLOAD: &str = "Download ffmpeg (about 150 MB)";
+pub const SETUP_DOWNLOAD: &str = concat!("Download ffmpeg (about ", ff_mb!(), " MB)");
 pub const SETUP_FAILED: &str = "ffmpeg is not ready";
 pub const RETRY: &str = "Try again";
 pub const CHOOSE_FOLDER: &str = "Choose a folder with ffmpeg";
 
 // Source
 pub const DROP_TITLE: &str = "Drop one or more videos here";
+#[cfg(not(target_os = "macos"))]
 pub const DROP_BODY: &str = "or press Open files, or paste their paths with Ctrl+V. Any video or audio file that ffmpeg can read works.";
+// The Finder copies a file's name, not its path, so on macOS pasting is not offered as a way in.
+#[cfg(target_os = "macos")]
+pub const DROP_BODY: &str = "or press Open files. Any video or audio file that ffmpeg can read works.";
 // Where a file cannot be dropped on the window (native Wayland), the same card without the invitation.
 pub const OPEN_TITLE: &str = "Open videos";
 pub const OPEN_BODY: &str =
@@ -106,8 +129,14 @@ pub const OPT_TEXT_SIZE: &str = "Text size";
 pub const OPT_SMALLER: &str = "Smaller";
 pub const OPT_LARGER: &str = "Larger";
 pub const OPT_TEXT_NORMAL: &str = "Normal";
+#[cfg(not(target_os = "macos"))]
 pub const OPT_TEXT_HINT: &str = "Also Ctrl + and Ctrl \u{2212}; Ctrl 0 goes back to normal";
+#[cfg(target_os = "macos")]
+pub const OPT_TEXT_HINT: &str = "Also \u{2318}+ and \u{2318}\u{2212}; \u{2318}0 goes back to normal";
+#[cfg(not(target_os = "macos"))]
 pub const TIP_OPTIONS: &str = "Options (Ctrl+,)";
+#[cfg(target_os = "macos")]
+pub const TIP_OPTIONS: &str = "Options (\u{2318},)";
 pub const OPT_EXISTS: &str = "If the file exists";
 pub const OPT_FFMPEG: &str = "ffmpeg";
 pub const OPT_FFMPEG_CUSTOM: &str = "From the folder you chose";
@@ -175,8 +204,11 @@ pub const TO_EDITOR: &str = "Back to the file";
 pub const TAB_QUEUED: &str = "Queued";
 pub const TAB_COMPLETED: &str = "Completed";
 pub const QUEUE_EMPTY_TITLE: &str = "Nothing is waiting";
+#[cfg(not(target_os = "macos"))]
 pub const QUEUE_EMPTY: &str =
     "Pick a preset, then drop several files on the window or paste their paths with Ctrl+V, or open one and press Add to queue.";
+#[cfg(target_os = "macos")]
+pub const QUEUE_EMPTY: &str = "Pick a preset, then drop several files on the window, or open one and press Add to queue.";
 pub const QUEUE_EMPTY_NO_DROP: &str =
     "Pick a preset, then choose several files at once or paste their paths with Ctrl+V, or open one and press Add to queue.";
 pub const COMPLETED_EMPTY: &str = "Nothing has finished yet.";
@@ -268,8 +300,14 @@ pub const SUBTITLE_PICTURES: &str = "does not fit MP4";
 pub const SUBTITLE_HINT_MP4: &str = "Picture subtitles (DVD, Blu-ray) need MKV.";
 
 // Shortcuts and tips
+#[cfg(not(target_os = "macos"))]
 pub const TIP_OPEN: &str = "Open files (Ctrl+O)";
+#[cfg(target_os = "macos")]
+pub const TIP_OPEN: &str = "Open files (\u{2318}O)";
+#[cfg(not(target_os = "macos"))]
 pub const TIP_ENCODE: &str = "Start encoding (Ctrl+Enter)";
+#[cfg(target_os = "macos")]
+pub const TIP_ENCODE: &str = "Start encoding (\u{2318}Return)";
 pub const TIP_PAUSE: &str = "Pause (Space)";
 pub const TIP_RESUME: &str = "Resume (Space)";
 

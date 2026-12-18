@@ -22,8 +22,14 @@ fn main() -> eframe::Result {
     // Files given on the command line, as when Windows opens them with this program.
     let open: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
     let mut size = app::START_SIZE;
-    let mut viewport =
-        eframe::egui::ViewportBuilder::default().with_decorations(false).with_app_id("stiva").with_min_inner_size(app::MIN_SIZE);
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_app_id("stiva").with_min_inner_size(app::MIN_SIZE);
+    // On macOS the window keeps the system's frame, so its own buttons, resizing and full screen, with the title bar
+    // made see-through: Stiva's dark bar shows under the buttons. Elsewhere Stiva draws the whole frame itself.
+    viewport = if cfg!(target_os = "macos") {
+        viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
+    } else {
+        viewport.with_decorations(false)
+    };
     if let Some(g) = &set.window {
         size = [g.size[0].max(app::MIN_SIZE[0]), g.size[1].max(app::MIN_SIZE[1])];
         if let Some(p) = g.pos.filter(|p| p[0] > -10000.0 && p[1] > -10000.0 && p[0] < 20000.0 && p[1] < 20000.0) {
@@ -37,7 +43,7 @@ fn main() -> eframe::Result {
     }
     // Dropped files reach the window only through X11. XWayland makes the window flash on some desktops, so
     // that way is for whoever sets `STIVA_X11=1`; if its window cannot be opened, native Wayland takes over.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     if platform::use_x11() {
         use winit::platform::x11::EventLoopBuilderExtX11;
         let options = eframe::NativeOptions {

@@ -69,7 +69,15 @@ fn system_reduces_motion() -> bool {
     asked.is_ok() && !on.as_bool()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn system_reduces_motion() -> bool {
+    std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "com.apple.universalaccess", "reduceMotion"])
+        .output()
+        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "1")
+}
+
+#[cfg(target_os = "linux")]
 fn system_reduces_motion() -> bool {
     std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "enable-animations"])
@@ -141,7 +149,8 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// The system's own interface font: Segoe UI on Windows, what fontconfig gives for "sans-serif" elsewhere. The font
+/// The system's own interface font: Segoe UI on Windows, San Francisco on macOS, what fontconfig gives for
+/// "sans-serif" on Linux. The font
 /// bundled with egui is a light weight, which is thin at small sizes; the bundled ones stay as fallback.
 pub fn fonts(ctx: &egui::Context) {
     #[cfg(windows)]
@@ -176,6 +185,10 @@ pub fn fonts(ctx: &egui::Context) {
 /// The regular weight of the font fontconfig picks for "sans-serif", when it is a plain font file of a sane size.
 #[cfg(not(windows))]
 fn system_font() -> Option<Vec<u8>> {
+    // macOS has no fontconfig; its interface font is one file.
+    if cfg!(target_os = "macos") {
+        return std::fs::read("/System/Library/Fonts/SFNS.ttf").ok();
+    }
     let out = std::process::Command::new("fc-match").args(["-f", "%{file}\n%{weight}", "sans-serif:weight=80"]).output().ok()?;
     if !out.status.success() {
         return None;
@@ -660,7 +673,9 @@ pub struct TitleLabels<'a> {
 }
 
 /// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
+/// On macOS the system's own three buttons sit at its left end, so the name moves past them and Windows' are left out.
 pub fn title_bar(ui: &mut Ui, name: &str, labels: TitleLabels) {
+    let past_buttons = if cfg!(target_os = "macos") { 64.0 } else { 0.0 };
     let ctx = ui.ctx().clone();
     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let bar = ui.max_rect();
@@ -674,7 +689,7 @@ pub fn title_bar(ui: &mut Ui, name: &str, labels: TitleLabels) {
     }
     let p = ui.painter();
     // The icon of the program in small: a violet tile with two stacked containers.
-    let mid = pos2(bar.left() + 25.0, bar.center().y);
+    let mid = pos2(bar.left() + past_buttons + 25.0, bar.center().y);
     p.rect_filled(Rect::from_center_size(mid, vec2(16.0, 16.0)), CornerRadius::same(5), ACCENT);
     p.rect_filled(Rect::from_center_size(mid + vec2(0.0, 2.6), vec2(11.0, 4.6)), CornerRadius::same(1), ON_ACCENT);
     p.rect_filled(
@@ -682,7 +697,10 @@ pub fn title_bar(ui: &mut Ui, name: &str, labels: TitleLabels) {
         CornerRadius::same(1),
         Color32::from_rgb(0xed, 0xe9, 0xfe),
     );
-    p.text(pos2(bar.left() + 40.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(T_CAPTION), MUTED);
+    p.text(pos2(bar.left() + past_buttons + 40.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(T_CAPTION), MUTED);
+    if cfg!(target_os = "macos") {
+        return;
+    }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;

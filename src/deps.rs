@@ -1,7 +1,8 @@
 //! Finding ffmpeg and ffprobe, and downloading them on the first run.
 //! They are never shipped with the program: the app fetches a build of its own, checks its SHA-256 and keeps
 //! it under the user's data folder. On Windows that is the full build from gyan.dev; on Linux the GPL build
-//! of the newest release from the FFmpeg-Builds project. A folder chosen by the user wins.
+//! of the newest release from the FFmpeg-Builds project; on macOS the signed Apple Silicon build of the newest
+//! release by Martin Riedl. A folder chosen by the user wins.
 
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
@@ -23,17 +24,22 @@ const FF_NAME: &str = "ffmpeg-release-full.7z";
 
 /// Where the Linux builds are kept. The `latest` release holds the current build of every branch, with a
 /// `checksums.sha256` next to them.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const LINUX_BASE: &str = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest";
+
+/// Where the macOS builds are kept: one zip per program, each with a `.sha256` next to it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAC_BASE: &str = "https://ffmpeg.martin-riedl.de";
 
 #[cfg(windows)]
 const EXE: &str = ".exe";
 #[cfg(not(windows))]
 const EXE: &str = "";
 
-/// `%LOCALAPPDATA%\Stiva` on Windows, `~/.local/share/stiva` on Linux, where folders are lower case by habit.
+/// `%LOCALAPPDATA%\Stiva` on Windows, `~/Library/Application Support/Stiva` on macOS, `~/.local/share/stiva` on
+/// Linux, where folders are lower case by habit.
 pub fn data_dir() -> PathBuf {
-    let name = if cfg!(windows) { "Stiva" } else { "stiva" };
+    let name = if cfg!(any(windows, target_os = "macos")) { "Stiva" } else { "stiva" };
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(name)
 }
 
@@ -77,8 +83,10 @@ pub fn downloaded() -> Option<Tools> {
 /// The ffmpeg and ffprobe the system has: both in one folder of the PATH. On Windows nothing is looked for there.
 #[cfg(not(windows))]
 pub fn system() -> Option<Tools> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).find_map(|d| in_dir(&d))
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    // An app opened from the Finder does not get the shell's PATH, so Homebrew's folders are looked at as well.
+    let homebrew: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin", "/usr/local/bin"] } else { &[] };
+    std::env::split_paths(&path).chain(homebrew.iter().map(PathBuf::from)).find_map(|d| in_dir(&d))
 }
 
 /// The first three words of the line `ffmpeg -version` starts with: "ffmpeg version 7.1.1-essentials_build-www.gyan.dev
@@ -101,7 +109,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// Reads a hash out of a checksum file: either a bare hash or "hash  filename" lines.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn expected_hash(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
         let t: Vec<&str> = l.split_whitespace().collect();
@@ -178,7 +186,7 @@ fn unpack(archive: Vec<u8>, bin: &Path) -> Result<(), String> {
 /// hardware encoders) of the newest release branch, `ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz` and the like.
 /// The branches come and go, so the name is read from the list; the build of the development branch is
 /// the fallback when no release branch is there. Returns the file name and its SHA-256.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn pick_linux_build(sums: &str) -> Option<(String, String)> {
     let version = |name: &str| -> Option<(u32, u32)> {
         let rest = name.strip_prefix("ffmpeg-n")?.strip_suffix(".tar.xz")?;
@@ -206,7 +214,7 @@ fn pick_linux_build(sums: &str) -> Option<(String, String)> {
 
 /// Takes `ffmpeg` and `ffprobe` out of a .tar.xz, whatever the folder inside it is called, and makes them
 /// runnable. Stops reading as soon as it has both.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn unpack_tar_xz(archive: Vec<u8>, bin: &Path) -> Result<(), String> {
     const TOOLS: [&str; 2] = ["ffmpeg", "ffprobe"];
     let mut tar = tar::Archive::new(lzma_rust2::XzReader::new(Cursor::new(archive), true));
@@ -234,6 +242,43 @@ fn unpack_tar_xz(archive: Vec<u8>, bin: &Path) -> Result<(), String> {
         }
     }
     Err("ffmpeg or ffprobe was not in the archive".into())
+}
+
+/// The folder of the newest macOS release build. For scripts the site offers only an address that leads to the
+/// newest zip: `/redirect/latest/macos/arm64/release/ffmpeg.zip` answers with
+/// `/download/macos/arm64/1795207104_9.1/ffmpeg.zip`. The checksums have no such address, so they are read
+/// from the folder it names. A folder anywhere else than on the same site is not taken.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_build_dir(location: &str) -> Option<String> {
+    let path = location.strip_prefix(MAC_BASE).unwrap_or(location);
+    let dir = path.strip_suffix("/ffmpeg.zip")?;
+    let build = dir.strip_prefix("/download/macos/arm64/")?;
+    let plain = !build.is_empty() && build.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    plain.then(|| format!("{MAC_BASE}{dir}"))
+}
+
+/// Takes the one program out of its zip with the system's own `ditto`, which keeps the program's signature, and
+/// puts it in place with a rename, so a half unpacked file never sits under the real name.
+#[cfg(target_os = "macos")]
+fn unzip_tool(zip: &[u8], tool: &str, bin: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = bin.join(format!(".{tool}-unpack"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let r = (|| {
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        let archive = tmp.join(format!("{tool}.zip"));
+        std::fs::write(&archive, zip).map_err(|e| e.to_string())?;
+        let out = tmp.join("out");
+        let ok = Command::new("/usr/bin/ditto").arg("-x").arg("-k").arg(&archive).arg(&out).status().is_ok_and(|s| s.success());
+        let file = out.join(tool);
+        if !ok || !file.is_file() {
+            return Err(format!("{tool} was not in the archive"));
+        }
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        std::fs::rename(&file, bin.join(tool)).map_err(|e| e.to_string())
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
 }
 
 /// True for the old "essentials" build, which has no SVT-AV1. Earlier versions of Stiva downloaded that one,
@@ -265,7 +310,35 @@ pub fn download(status: &mut dyn FnMut(&str, Option<f32>)) -> Result<Tools, Stri
     in_dir(&bin).ok_or_else(|| "ffmpeg.exe or ffprobe.exe was not in the archive".to_string())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn download(status: &mut dyn FnMut(&str, Option<f32>)) -> Result<Tools, String> {
+    let bin = bin_dir();
+    std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+    status("Looking for the current ffmpeg build...", None);
+    let latest = format!("{MAC_BASE}/redirect/latest/macos/arm64/release/ffmpeg.zip");
+    let resp = ureq::get(&latest).config().max_redirects(0).build().call().map_err(|e| format!("{latest}: {e}"))?;
+    let dir = resp
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .and_then(mac_build_dir)
+        .ok_or("The site with the macOS builds of ffmpeg did not name its newest build")?;
+    for (i, tool) in ["ffmpeg", "ffprobe"].into_iter().enumerate() {
+        let msg = format!("Downloading {tool} ({} of 2, about 30 MB)...", i + 1);
+        status(&msg, Some(0.0));
+        let zip = fetch(&format!("{dir}/{tool}.zip"), &mut |f| status(&msg, f))?;
+        status("Checking the download...", None);
+        let sums = String::from_utf8_lossy(&fetch(&format!("{dir}/{tool}.zip.sha256"), &mut |_| {})?).into_owned();
+        let want = expected_hash(&sums, &format!("{tool}.zip")).ok_or("checksum not found")?;
+        if sha256_hex(&zip) != want {
+            return Err("The download does not match its checksum, so it was discarded. Try again.".into());
+        }
+        unzip_tool(&zip, tool, &bin)?;
+    }
+    in_dir(&bin).ok_or_else(|| "ffmpeg or ffprobe was not in the archive".to_string())
+}
+
+#[cfg(target_os = "linux")]
 pub fn download(status: &mut dyn FnMut(&str, Option<f32>)) -> Result<Tools, String> {
     let bin = bin_dir();
     std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
@@ -321,6 +394,38 @@ f5a03389ec684b51fddb9f9c66e3e7e25437a3d013007a01af45eefcb16d9888  ffmpeg-n9.0-la
 af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-latest-linux64-lgpl-9.0.tar.xz
 1111111111111111111111111111111111111111111111111111111111111111  ffmpeg-n10.0-latest-win64-gpl-10.0.zip
 ";
+
+    #[test]
+    fn the_mac_build_folder_is_read_from_where_latest_leads_and_only_on_the_same_site() {
+        let want = Some("https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1".to_string());
+        assert_eq!(mac_build_dir("https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"), want);
+        assert_eq!(mac_build_dir("/download/macos/arm64/1795207104_9.1/ffmpeg.zip"), want, "a relative address");
+        assert_eq!(mac_build_dir("https://elsewhere.example/download/macos/arm64/1795207104_9.1/ffmpeg.zip"), None);
+        assert_eq!(mac_build_dir("/download/linux/arm64/1795207104_9.1/ffmpeg.zip"), None, "not a macOS build");
+        assert_eq!(mac_build_dir("/download/macos/arm64/../../x/ffmpeg.zip"), None);
+        assert_eq!(mac_build_dir("/download/macos/arm64//ffmpeg.zip"), None);
+    }
+
+    /// A zip made by `ditto` like the real ones: the program alone at the top.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_program_comes_out_of_its_zip_and_can_run() {
+        let dir = std::env::temp_dir().join(format!("stiva-zip-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("ffprobe"), b"not really ffprobe\n").unwrap();
+        let zip = dir.join("ffprobe.zip");
+        assert!(Command::new("/usr/bin/ditto").args(["-c", "-k"]).arg(src.join("ffprobe")).arg(&zip).status().unwrap().success());
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        unzip_tool(&std::fs::read(&zip).unwrap(), "ffprobe", &bin).unwrap();
+        assert_eq!(std::fs::read(bin.join("ffprobe")).unwrap(), b"not really ffprobe\n");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(bin.join("ffprobe")).unwrap().permissions().mode() & 0o111, 0o111, "runnable");
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 1, "nothing else is left behind");
+        assert!(unzip_tool(b"<html>Not found</html>", "ffmpeg", &bin).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_newest_gpl_release_branch_is_picked_from_the_list() {

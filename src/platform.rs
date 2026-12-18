@@ -1,7 +1,7 @@
 //! What only the operating system can do: a notification, the progress on the taskbar button, sleep and
 //! shutdown, showing a file in the file manager. On Windows these go through Windows Runtime and the shell;
-//! on Linux through D-Bus (the notification server, systemd-logind, the file manager). The taskbar progress is
-//! Windows only. In the tests nothing here touches the machine: a test run that put the PC to sleep would
+//! on Linux through D-Bus (the notification server, systemd-logind, the file manager); on macOS through the
+//! system's own commands (osascript, pmset, open). The taskbar progress is Windows only. In the tests nothing here touches the machine: a test run that put the PC to sleep would
 //! be no favour.
 
 use crate::after::TaskbarState;
@@ -36,29 +36,29 @@ pub fn reveal(path: &std::path::Path) {
 /// file onto the window works only there: the window library hands over dropped files through X11 alone, so
 /// under plain Wayland the drop never arrives. XWayland carries it, but on COSMIC the window flashes now and
 /// then, so the default is native Wayland and the drop is given up.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn use_x11() -> bool {
     x11_wanted(wayland_session(), env_set("DISPLAY"), env_set("STIVA_X11"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn env_set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn wayland_session() -> bool {
     env_set("WAYLAND_DISPLAY") || env_set("WAYLAND_SOCKET")
 }
 
-/// Whether a file can be dropped onto the window: always on Windows and on X11, never on a native Wayland
+/// Whether a file can be dropped onto the window: always on Windows, macOS and X11, never on a native Wayland
 /// window. The texts that invite a drop are shown only where it works.
 pub fn drop_works() -> bool {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     {
         true
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *WORKS.get_or_init(|| drop_possible(wayland_session(), use_x11()))
@@ -99,12 +99,12 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn drop_possible(wayland_session: bool, x11_chosen: bool) -> bool {
     !wayland_session || x11_chosen
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn x11_wanted(wayland_session: bool, x11_available: bool, asked_for: bool) -> bool {
     wayland_session && x11_available && asked_for
 }
@@ -183,13 +183,13 @@ fn toast_xml(title: &str, body: &str) -> String {
 }
 
 /// The text of a notification for a server that reads a little markup: `&`, `<` and `>` stay what they are.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn markup_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// `file:///home/me/My%20Videos/a.mkv`: the address a file manager is asked to show.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn file_uri(path: &std::path::Path) -> String {
     use std::fmt::Write;
     let mut out = String::from("file://");
@@ -208,7 +208,45 @@ fn file_uri(path: &std::path::Path) -> String {
     out
 }
 
-#[cfg(not(windows))]
+/// A text as AppleScript writes it: in double quotes, with its own quotes and backslashes escaped.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn applescript_text(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::path::Path;
+    use std::process::Command;
+
+    fn run(program: &str, args: &[&str]) -> bool {
+        Command::new(program).args(args).status().is_ok_and(|s| s.success())
+    }
+
+    /// AppleScript's own notification, from a thread of its own. It shows under the name of Script Editor: only
+    /// an app signed with a developer certificate can post notifications under its own name.
+    pub fn notify(title: &str, body: &str) {
+        let script = format!("display notification {} with title {}", super::applescript_text(body), super::applescript_text(title));
+        let _ = std::thread::Builder::new().name("notify".into()).spawn(move || run("/usr/bin/osascript", &["-e", &script]));
+    }
+
+    pub fn sleep() -> bool {
+        run("/usr/bin/pmset", &["sleepnow"])
+    }
+
+    /// Asks as the Apple menu does, so an app with unsaved work can still stop it. The first time, macOS asks
+    /// whether Stiva may control System Events; until that is answered the window waits.
+    pub fn shutdown() -> bool {
+        run("/usr/bin/osascript", &["-e", "tell application \"System Events\" to shut down"])
+    }
+
+    /// The Finder, with the file selected.
+    pub fn reveal(path: &Path) {
+        let _ = Command::new("/usr/bin/open").arg("-R").arg(path).status();
+    }
+}
+
+#[cfg(target_os = "linux")]
 mod imp {
     use std::collections::HashMap;
     use std::path::Path;
@@ -414,7 +452,7 @@ mod tests {
         assert_eq!(xml.matches("<text>").count(), 2, "nothing a file name holds can open a new element");
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_drop_works_everywhere_except_in_a_native_wayland_window() {
         assert!(drop_possible(false, false), "an X11 session");
@@ -422,6 +460,7 @@ mod tests {
         assert!(!drop_possible(true, false), "a native Wayland window never gets the drop");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn x11_is_chosen_only_on_wayland_with_xwayland_and_when_asked_for() {
         assert!(x11_wanted(true, true, true), "STIVA_X11 on Wayland with XWayland: X11, so that dropped files arrive");
@@ -445,12 +484,18 @@ mod tests {
 
     /// Needs a session bus with a notification server and a file manager on it; the sandbox runs it against a
     /// stand-in for both (`dbus-run-session`), the CI does not.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs a session bus with a notification server and a file manager"]
     fn a_notification_and_a_reveal_reach_the_bus() {
         imp::show("Encoding finished", "2 files done · -41% & <more>").unwrap();
         imp::show_item(std::path::Path::new("/home/me/My Videos/a b.mkv")).unwrap();
+    }
+
+    #[test]
+    fn applescript_text_cannot_break_out_of_its_quotes() {
+        assert_eq!(applescript_text("2 files done"), "\"2 files done\"");
+        assert_eq!(applescript_text("a \"b\" \\c"), "\"a \\\"b\\\" \\\\c\"");
     }
 
     #[test]
