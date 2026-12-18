@@ -45,7 +45,7 @@ Download from the [latest release](https://github.com/echidistanti/stiva/release
 
 - **`stiva-<version>-windows-x64-setup.exe`**: installs for your user only, no administrator rights. Start menu entry, optional desktop shortcut. On uninstall it asks whether to remove Stiva's data too; it never touches your videos.
 - **`stiva-<version>-windows-x64.7z`**: portable, a single `stiva.exe`.
-- **`stiva-<version>-macos-arm64.zip`**: `Stiva.app` for Macs with Apple Silicon (M1 and later). **Testing:** built and started by CI, not yet tried on a real Mac. Unzip it and move `Stiva.app` to *Applications*. It has no Apple developer signature, so the first start is refused: open *System Settings → Privacy & Security*, scroll to the line about Stiva and press *Open Anyway*. That is needed once. There is no update notice on macOS; download the next release by hand.
+- **`stiva-<version>-macos-arm64.zip`**: `Stiva.app` for Macs with Apple Silicon (M1 and later). Unzip it and move `Stiva.app` to *Applications*. It has no Apple developer signature, so the first start is refused: open *System Settings → Privacy & Security*, scroll to the line about Stiva and press *Open Anyway*. That is needed once. There is no update notice on macOS; download the next release by hand.
 - **`stiva-<version>-linux-x86_64.AppImage`**: one file for Linux. `chmod +x` it and run it; nothing is installed. It carries its update information (GitHub releases, `gh-releases-zsync`), so Gear Lever, AppImageUpdate and similar tools tell you when a newer release is out and download only what changed; the `.zsync` file beside it on the release is what they read.
 
 **ffmpeg.** On Windows, Stiva downloads it from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) on first start, verifies its SHA-256 and unpacks it. On Linux and macOS it never downloads without asking: if your system already has ffmpeg (on a Mac, also the one from Homebrew) it offers to use that one, and otherwise (or if you prefer) it offers a full build, checked against its SHA-256: on Linux from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), about 150 MB; on macOS the signed Apple Silicon build by [Martin Riedl](https://ffmpeg.martin-riedl.de), about 60 MB. Everywhere you can point to your own folder: *Options → ffmpeg*.
@@ -111,7 +111,7 @@ I use Stiva on my own Windows 11 computer (AMD Ryzen, Radeon graphics) and have 
 
 **Linux is new.** I build and test it in a headless Linux session: the automated tests (CI runs them with the same ffmpeg build Stiva downloads), the window under a virtual display, the AppImage (CI starts it too), unpacking the real ffmpeg build and checking it against its published checksum, and the notification and *Show in folder* calls against a stand-in D-Bus. I have since run the AppImage on one real desktop, Fedora with COSMIC on an AMD integrated GPU: it starts, downloads ffmpeg from inside the program and encodes with VA-API (see the hardware list above for what came out right). *Sleep* and *Shut down* on Linux, other desktops and distributions, and every other GPU are untried. Dropping a file from a file manager works only through XWayland (`STIVA_X11=1`, see [Troubleshooting](#troubleshooting)); on COSMIC that window flashed now and then, so native Wayland is the default and the drop does not work there.
 
-**macOS is the newest.** CI builds the app on Apple Silicon, runs the automated tests there with the same ffmpeg build Stiva downloads, and starts the app. I have not yet run it on a real Mac: the window, the ffmpeg download from inside the program, VideoToolbox, the notification, *Sleep* and *Shut down* are all untried.
+**macOS is the newest.** CI builds the app on Apple Silicon, runs the automated tests there with the same ffmpeg build Stiva downloads, and starts the app. I have run it on one Mac with Apple Silicon, and it works.
 
 More than a hundred automated tests run on Linux, including real ffmpeg encodes that check the command lines produce files with the right streams, size and length.
 
@@ -135,8 +135,8 @@ cargo run                                              # debug build, Windows or
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
 cargo build --release --target x86_64-pc-windows-gnu   # a Windows exe from Linux (mingw-w64)
-packaging/linux/build-appimage.sh 0.3.3                # on Linux, after cargo build --release: dist/stiva-0.3.3-linux-x86_64.AppImage
-packaging/macos/build-app.sh 0.3.3                     # on macOS, after cargo build --release: dist/stiva-0.3.3-macos-arm64.zip
+packaging/linux/build-appimage.sh 0.4.0                # on Linux, after cargo build --release: dist/stiva-0.4.0-linux-x86_64.AppImage
+packaging/macos/build-app.sh 0.4.0                     # on macOS, after cargo build --release: dist/stiva-0.4.0-macos-arm64.zip
 ```
 
 Without ffmpeg, the tests that encode skip themselves. On Linux no extra packages are needed to build: the window, graphics and D-Bus libraries are loaded when the program starts.

@@ -1,6 +1,6 @@
 [package]
 name = "stiva"
-version = "0.3.3"
+version = "0.4.0"
 edition = "2024"
 description = "Video transcoder for Windows, Linux and macOS with a queue and presets. ffmpeg does the work."
 license = "MIT"
