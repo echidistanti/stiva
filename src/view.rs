@@ -686,7 +686,9 @@ impl App {
                             });
                         }
                         setting_row(ui, s::EXTRA_VIDEO, |ui| {
-                            ui.add(egui::TextEdit::singleline(&mut enc.extra_video).hint_text(s::EXTRA_VIDEO_EXAMPLE).desired_width(300.0));
+                            ui::edit_menu(&ui.add(
+                                egui::TextEdit::singleline(&mut enc.extra_video).hint_text(s::EXTRA_VIDEO_EXAMPLE).desired_width(300.0),
+                            ));
                             ui.label(muted(s::EXTRA_VIDEO_HINT));
                         });
                         if enc.video_codec.is_hardware() {
@@ -1303,6 +1305,7 @@ impl App {
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(10, 6)),
                 );
+                ui::edit_menu(&edit);
                 if !edit.has_focus() && !edit.lost_focus() {
                     edit.request_focus();
                 }
@@ -1585,9 +1588,9 @@ fn filters_tab(ui: &mut egui::Ui, f: &mut Filters) {
         ui.checkbox(&mut f.grayscale, "");
     });
     setting_row(ui, s::FILTER_CUSTOM, |ui| {
-        ui.add(
+        ui::edit_menu(&ui.add(
             egui::TextEdit::singleline(&mut f.custom).hint_text("eq=brightness=0.05").desired_width(330.0).margin(Margin::symmetric(10, 6)),
-        );
+        ));
         ui.label(muted(s::FILTER_CUSTOM_HINT));
     });
     ui.add_space(4.0);
@@ -1709,10 +1712,14 @@ fn tracks_and_range(ui: &mut egui::Ui, src: &mut Source, container: Container) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new(s::RANGE_LABEL).size(ui::T_BODY).strong());
-        ui.add(egui::TextEdit::singleline(&mut src.start).hint_text("0:00").desired_width(84.0).margin(Margin::symmetric(10, 6)));
+        ui::edit_menu(
+            &ui.add(egui::TextEdit::singleline(&mut src.start).hint_text("0:00").desired_width(84.0).margin(Margin::symmetric(10, 6))),
+        );
         ui.label(muted(s::RANGE_TO));
         let end_hint = src.info.duration.map(human_duration).unwrap_or_default();
-        ui.add(egui::TextEdit::singleline(&mut src.end).hint_text(end_hint).desired_width(84.0).margin(Margin::symmetric(10, 6)));
+        ui::edit_menu(
+            &ui.add(egui::TextEdit::singleline(&mut src.end).hint_text(end_hint).desired_width(84.0).margin(Margin::symmetric(10, 6))),
+        );
     });
     match src.range() {
         Err(e) => {

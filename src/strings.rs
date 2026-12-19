@@ -353,3 +353,6 @@ pub const POWER_BODY: &str = "Encoding is finished. Press Cancel to keep the PC 
 pub const POWER_CANCEL: &str = "Cancel";
 pub const POWER_NOW_SHUTDOWN: &str = "Shut down now";
 pub const POWER_NOW_SLEEP: &str = "Sleep now";
+
+/// The right-click menu of the text fields.
+pub const EDIT_MENU: [&str; 3] = ["Cut", "Copy", "Paste"];

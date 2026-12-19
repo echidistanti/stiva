@@ -295,6 +295,26 @@ impl Kind {
     }
 }
 
+/// The right-click menu of a text field, which egui does not have: cut, copy and paste, with the keys that do the same.
+/// The field takes the focus back first, because the clipboard commands act on the focused field.
+pub fn edit_menu(field: &Response) {
+    field.context_menu(|ui| {
+        let [cut, copy, paste] = crate::strings::EDIT_MENU;
+        for (label, key, cmd) in [
+            (cut, Key::X, ViewportCommand::RequestCut),
+            (copy, Key::C, ViewportCommand::RequestCopy),
+            (paste, Key::V, ViewportCommand::RequestPaste),
+        ] {
+            let text = ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key));
+            if ui.add(egui::Button::new(label).shortcut_text(text)).clicked() {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(cmd);
+                ui.close();
+            }
+        }
+    });
+}
+
 /// A rounded button. `size` is the text size, so the main action can be bigger.
 pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
     let (fg, fill, hover, stroke) = kind.colors();
