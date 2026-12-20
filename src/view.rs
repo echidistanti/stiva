@@ -1210,7 +1210,7 @@ impl App {
                         if paused {
                             ui.label(RichText::new(s::PAUSED).size(ui::T_CAPTION).color(ui::WARN));
                         } else {
-                            ui.label(RichText::new(s::ENCODING).size(ui::T_CAPTION).color(ui::ACCENT));
+                            ui.label(RichText::new(s::ENCODING).size(ui::T_CAPTION).color(ui::ACCENT_TEXT));
                         }
                     }
                     State::Done { out, .. } => {

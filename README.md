@@ -6,7 +6,7 @@
 
 **A plain, fast video converter for Windows 11, Linux and macOS, built on ffmpeg.**
 
-[![Release](https://img.shields.io/github/v/release/echidistanti/stiva?color=7c4dff)](https://github.com/echidistanti/stiva/releases/latest)
+[![Release](https://img.shields.io/github/v/release/echidistanti/stiva?color=97405f)](https://github.com/echidistanti/stiva/releases/latest)
 [![CI](https://github.com/echidistanti/stiva/actions/workflows/ci.yml/badge.svg)](https://github.com/echidistanti/stiva/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: Windows 11, Linux and macOS](https://img.shields.io/badge/platform-Windows%2011%20%C2%B7%20Linux%20%C2%B7%20macOS-2b2d31.svg)](#install)

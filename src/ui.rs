@@ -17,15 +17,17 @@ pub const LINE: Color32 = Color32::from_rgb(0x3b, 0x40, 0x44);
 pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xec);
 pub const MUTED: Color32 = Color32::from_rgb(0x9b, 0xa1, 0xa7);
 pub const TITLE: Color32 = Color32::from_rgb(0x0f, 0x10, 0x11);
-/// Fill of the main buttons and of the progress bar.
-pub const ACCENT: Color32 = Color32::from_rgb(0x8b, 0x5c, 0xf6);
-/// Fill of the main buttons: darker than the accent, so white text on it reads at 5:1.
-pub const ACCENT_FILL: Color32 = Color32::from_rgb(0x7c, 0x4d, 0xee);
+/// Accent, a wine red: each app of the family has its own. Progress bar and outlines.
+pub const ACCENT: Color32 = Color32::from_rgb(0xb0, 0x56, 0x7a);
+/// Fill of the main buttons and of the icon tile: white text on it reads at 6.5:1.
+pub const ACCENT_FILL: Color32 = Color32::from_rgb(0x97, 0x40, 0x5f);
 /// The same fill under the pointer; the text on it stays above 4.5:1.
-pub const ACCENT_FILL_HOVER: Color32 = Color32::from_rgb(0x85, 0x57, 0xf2);
+pub const ACCENT_FILL_HOVER: Color32 = Color32::from_rgb(0xa3, 0x48, 0x6a);
 /// The accent as text or outline on a dark background: lighter, so it stays readable.
-pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xb9, 0xa3, 0xfb);
-pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x2b, 0x23, 0x48);
+pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xe7, 0xa6, 0xc0);
+pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x3a, 0x22, 0x30);
+/// A selected choice under the pointer: a step lighter than the dim accent.
+const ACCENT_DIM_HOVER: Color32 = Color32::from_rgb(0x4a, 0x2b, 0x3d);
 pub const ON_ACCENT: Color32 = Color32::WHITE;
 pub const DANGER: Color32 = Color32::from_rgb(0xff, 0x6e, 0x6e);
 pub const DANGER_DIM: Color32 = Color32::from_rgb(0x41, 0x25, 0x28);
@@ -290,7 +292,7 @@ impl Kind {
             Kind::Danger => (DANGER, DANGER_DIM, Color32::from_rgb(0x52, 0x2e, 0x31), Stroke::new(1.0, DANGER)),
             Kind::Soft => (TEXT, FIELD, HOVER, Stroke::NONE),
             Kind::Ghost => (MUTED, Color32::TRANSPARENT, FIELD, Stroke::NONE),
-            Kind::Selected => (ACCENT_TEXT, ACCENT_DIM, Color32::from_rgb(0x38, 0x2d, 0x5e), Stroke::new(1.0, ACCENT)),
+            Kind::Selected => (ACCENT_TEXT, ACCENT_DIM, ACCENT_DIM_HOVER, Stroke::new(1.0, ACCENT)),
         }
     }
 }
@@ -484,7 +486,7 @@ pub fn preset_card(ui: &mut Ui, width: f32, name: &str, detail: &str, selected: 
         focus_ring(ui, &resp, FocusShape::Round(rect, 10));
         let hot = resp.hovered();
         let (fill, stroke) = match (selected, hot) {
-            (true, true) => (Color32::from_rgb(0x38, 0x2d, 0x5e), Stroke::new(1.5, ACCENT)),
+            (true, true) => (ACCENT_DIM_HOVER, Stroke::new(1.5, ACCENT)),
             (true, false) => (ACCENT_DIM, Stroke::new(1.5, ACCENT)),
             (false, true) => (HOVER, Stroke::NONE),
             (false, false) => (FIELD, Stroke::NONE),
@@ -683,6 +685,18 @@ fn window_button(ui: &mut Ui, icon: Icon, danger: bool, label: &str) -> Response
 
 pub const TITLE_HEIGHT: f32 = 34.0;
 
+/// The arrows of the icon for a tile `w` wide centred on `c`, with the measures of assets/icon.svg (on 512):
+/// one towards the right above, one towards the left below.
+fn swap_mark(p: &Painter, c: Pos2, w: f32, ink: Color32) {
+    let u = w / 480.0;
+    let at = |x: f32, y: f32| c + vec2(x - 256.0, y - 256.0) * u;
+    let r = CornerRadius::same((10.0 * u).round() as u8);
+    p.rect_filled(Rect::from_min_max(at(112.0, 162.0), at(326.0, 214.0)), r, ink);
+    p.add(Shape::convex_polygon(vec![at(298.0, 116.0), at(298.0, 260.0), at(410.0, 188.0)], ink, Stroke::NONE));
+    p.rect_filled(Rect::from_min_max(at(186.0, 298.0), at(400.0, 350.0)), r, ink);
+    p.add(Shape::convex_polygon(vec![at(214.0, 252.0), at(214.0, 396.0), at(102.0, 324.0)], ink, Stroke::NONE));
+}
+
 /// The words of the four window buttons, for the tooltip and for a screen reader.
 #[derive(Clone, Copy)]
 pub struct TitleLabels<'a> {
@@ -708,15 +722,10 @@ pub fn title_bar(ui: &mut Ui, name: &str, labels: TitleLabels) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     }
     let p = ui.painter();
-    // The icon of the program in small: a violet tile with two stacked containers.
+    // The icon of the program in small: the wine tile with the two white arrows.
     let mid = pos2(bar.left() + past_buttons + 25.0, bar.center().y);
-    p.rect_filled(Rect::from_center_size(mid, vec2(16.0, 16.0)), CornerRadius::same(5), ACCENT);
-    p.rect_filled(Rect::from_center_size(mid + vec2(0.0, 2.6), vec2(11.0, 4.6)), CornerRadius::same(1), ON_ACCENT);
-    p.rect_filled(
-        Rect::from_center_size(mid + vec2(0.0, -2.6), vec2(8.0, 4.0)),
-        CornerRadius::same(1),
-        Color32::from_rgb(0xed, 0xe9, 0xfe),
-    );
+    p.rect_filled(Rect::from_center_size(mid, vec2(16.0, 16.0)), CornerRadius::same(4), ACCENT_FILL);
+    swap_mark(p, mid, 16.0, ON_ACCENT);
     p.text(pos2(bar.left() + past_buttons + 40.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(T_CAPTION), MUTED);
     if cfg!(target_os = "macos") {
         return;
