@@ -12,6 +12,16 @@ videos="$HOME/Videos"
 mkdir -p "$videos/Stiva" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 # La cartella Video del sistema, da cui Stiva ricava dove salvare (~/Videos/Stiva).
 printf 'XDG_VIDEOS_DIR="$HOME/Videos"\n' > "$XDG_CONFIG_HOME/user-dirs.dirs"
+# Stiva usa il font che fontconfig dà per "sans-serif": Noto Sans, come su Fedora, invece del DejaVu di Ubuntu.
+mkdir -p "$XDG_CONFIG_HOME/fontconfig"
+cat > "$XDG_CONFIG_HOME/fontconfig/fonts.conf" <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+</fontconfig>
+XML
+fc-match sans-serif
 
 # Tre video finti: un'immagine di prova che si muove e un tono, come una clip qualsiasi.
 make_video() { # nome, larghezza x altezza, secondi

@@ -362,7 +362,8 @@ pub fn page_tab(ui: &mut Ui, text: &str, selected: bool, count: usize, flash: f3
     let pad = vec2(10.0, 8.0);
     let badge_w = badge.as_ref().map_or(0.0, |b| (b.size().x + 12.0).max(22.0));
     let gap = if badge.is_some() { 8.0 } else { 0.0 };
-    let height = galley.size().y.max(if badge.is_some() { 20.0 } else { 0.0 }) + pad.y * 2.0;
+    // The same height with and without the badge, so the bar does not grow when the first job joins.
+    let height = galley.size().y.max(20.0) + pad.y * 2.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(pad.x * 2.0 + galley.size().x + gap + badge_w, height), Sense::click());
     resp.widget_info(|| {
         let name = if count > 0 { format!("{text} ({count})") } else { text.to_owned() };
