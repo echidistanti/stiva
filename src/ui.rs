@@ -351,55 +351,72 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
     resp
 }
 
-/// The queue button: the number of jobs in a badge, an accent outline while there are any, and a ring that
-/// fades for a moment after one joined (`flash` from 1 down to 0), so the eye finds where it went.
-pub fn queue_button(ui: &mut Ui, text: &str, count: usize, flash: f32) -> Response {
+/// A page of the window (the file, the queue) in the bar at the top: plain text, underlined while it is the page
+/// showing, like the other tabs, so it never reads as a button that does something. The queue's has the number of
+/// jobs in a badge, and a ring that fades for a moment after one joined (`flash` from 1 down to 0), so the eye finds
+/// where it went.
+pub fn page_tab(ui: &mut Ui, text: &str, selected: bool, count: usize, flash: f32) -> Response {
     let size = 15.0;
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT);
     let badge = (count > 0).then(|| ui.painter().layout_no_wrap(count.to_string(), FontId::proportional(T_CAPTION), ON_ACCENT));
-    let pad = vec2(size * 0.95, size * 0.5);
+    let pad = vec2(10.0, 8.0);
     let badge_w = badge.as_ref().map_or(0.0, |b| (b.size().x + 12.0).max(22.0));
     let gap = if badge.is_some() { 8.0 } else { 0.0 };
-    let size_all =
-        vec2(pad.x * 2.0 + galley.size().x + gap + badge_w - if badge.is_some() { 4.0 } else { 0.0 }, galley.size().y + pad.y * 2.0);
-    let (rect, resp) = ui.allocate_exact_size(size_all, Sense::click());
+    // The same height with and without the badge, so the bar does not grow when the first job joins.
+    let height = galley.size().y.max(20.0) + pad.y * 2.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(pad.x * 2.0 + galley.size().x + gap + badge_w, height), Sense::click());
     resp.widget_info(|| {
         let name = if count > 0 { format!("{text} ({count})") } else { text.to_owned() };
-        WidgetInfo::labeled(Role::Button, ui.is_enabled(), name)
+        WidgetInfo::selected(Role::Tab, ui.is_enabled(), selected, name)
     });
     if ui.is_rect_visible(rect) {
-        focus_ring(ui, &resp, FocusShape::Pill(rect));
-        let hot = resp.hovered() && ui.is_enabled();
-        let base = if hot { HOVER } else { FIELD };
-        let fill = lerp_color(base, ACCENT_DIM, flash);
-        let stroke = if count > 0 { Stroke::new(1.5, ACCENT) } else { Stroke::NONE };
-        ui.painter().rect(rect, CornerRadius::same(255), fill, stroke, StrokeKind::Inside);
+        focus_ring(ui, &resp, FocusShape::Round(rect, 6));
+        let enabled = ui.is_enabled();
+        let hot = resp.hovered() && enabled;
         if flash > 0.0 {
             let ring = rect.expand(2.0 + 5.0 * (1.0 - flash));
-            ui.painter().rect_stroke(
-                ring,
-                CornerRadius::same(255),
-                Stroke::new(2.5, ACCENT_TEXT.gamma_multiply(flash)),
-                StrokeKind::Middle,
-            );
+            ui.painter().rect_stroke(ring, CornerRadius::same(10), Stroke::new(2.5, ACCENT_TEXT.gamma_multiply(flash)), StrokeKind::Middle);
         }
+        let color = if selected || hot { TEXT } else { MUTED };
+        let color = if enabled { color } else { color.gamma_multiply(0.5) };
         let at = pos2(rect.left() + pad.x, rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley_with_override_text_color(at, galley, TEXT);
+        let text_right = at.x + galley.size().x;
+        ui.painter().galley_with_override_text_color(at, galley, color);
         if let Some(b) = badge {
-            let c = pos2(rect.right() - 6.0 - badge_w / 2.0, rect.center().y);
-            ui.painter().rect_filled(Rect::from_center_size(c, vec2(badge_w, 22.0)), CornerRadius::same(255), ACCENT_FILL);
+            let c = pos2(text_right + gap + badge_w / 2.0, rect.center().y);
+            ui.painter().rect_filled(Rect::from_center_size(c, vec2(badge_w, 20.0)), CornerRadius::same(255), ACCENT_FILL);
             ui.painter().galley_with_override_text_color(c - b.size() / 2.0, b, ON_ACCENT);
         }
+        let line = Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - 2.5), pos2(rect.right() - 4.0, rect.bottom()));
+        if selected {
+            ui.painter().rect_filled(line, CornerRadius::same(1), ACCENT);
+        } else if hot {
+            ui.painter().rect_filled(line, CornerRadius::same(1), EDGE);
+        }
     }
-    if resp.hovered() {
+    if resp.hovered() && ui.is_enabled() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
 }
 
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+/// The width a pill with `text` at `size` takes, to make room for it before it is drawn.
+pub fn pill_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT).size().x + size * 0.95 * 2.0
+}
+
+/// The width of one line of text at `size`.
+pub fn text_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT).size().x
+}
+
+/// Moves on along a row so that what is added after takes exactly `width` at its right end. Rows are built in the
+/// order they are read, so the keyboard goes from left to right; what sits at the right is measured first.
+pub fn push_right(ui: &mut Ui, width: f32) {
+    let rest = ui.available_width() - width;
+    if rest > 0.0 {
+        ui.add_space(rest);
+    }
 }
 
 /// Small button for the usual size of text.
@@ -540,7 +557,7 @@ fn cross_lines(p: &Painter, c: Pos2, d: f32, stroke: Stroke) {
 }
 
 /// Size of the small round buttons: the default for a control on a desktop, 28 points.
-const SMALL_BUTTON: f32 = 28.0;
+pub const SMALL_BUTTON: f32 = 28.0;
 
 /// A round "x" to close something. `label` is what a screen reader says and what the tooltip shows.
 pub fn close(ui: &mut Ui, label: &str) -> Response {
@@ -831,7 +848,7 @@ mod tests {
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             pill(ui, "Open files", Kind::Primary, 15.0);
             pill(ui, "Browse", Kind::Selected, 14.0);
-            queue_button(ui, "Queue", 3, 0.0);
+            page_tab(ui, "Queue", false, 3, 0.0);
             close(ui, "Dismiss");
             window_button(ui, Icon::Close, true, "Close window");
             tab(ui, "Video", true);
@@ -856,7 +873,7 @@ mod tests {
         for (role, want) in [
             (Role::Button, "Open files"),
             (Role::Button, "Browse"),
-            (Role::Button, "Queue (3)"),
+            (Role::Tab, "Queue (3)"),
             (Role::Button, "Dismiss"),
             (Role::Button, "Close window"),
             (Role::Button, "Customize"),

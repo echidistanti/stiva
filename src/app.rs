@@ -241,6 +241,12 @@ pub struct App {
     /// The window was asked to close during an encode, and the question is on screen.
     pub confirm_quit: bool,
     pub quit_confirmed: bool,
+    /// Stop was pressed: the question whether to throw away the unfinished file is open.
+    pub confirm_stop: bool,
+    /// Height of the bars at the bottom in the last frame; the content above them gets the rest of the window.
+    pub bars_height: f32,
+    /// When the search for ffmpeg began, so a quick one does not flash a card on the screen.
+    pub setup_started: Instant,
     /// A line in amber under the settings, about something the program changed by itself.
     pub note: Option<String>,
     /// Files of the last batch that could not be added, with the reason; shown until dismissed.
@@ -314,6 +320,9 @@ impl App {
             ask: None,
             confirm_quit: false,
             quit_confirmed: false,
+            confirm_stop: false,
+            bars_height: 58.0,
+            setup_started: Instant::now(),
             note: None,
             refused: vec![],
             undo: None,
@@ -354,6 +363,8 @@ impl App {
     /// Finds ffmpeg, or downloads it. `force` downloads even when a copy is there.
     pub fn start_setup(&mut self, force: bool) {
         self.setup = Setup::Checking;
+        self.setup_started = Instant::now();
+        deps::CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
         #[cfg(not(windows))]
         {
             self.system_tools = deps::system();

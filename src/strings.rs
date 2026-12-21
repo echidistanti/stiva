@@ -27,6 +27,11 @@ pub const ENCODE: &str = "Encode";
 pub const ENCODE_THIS_AND: &str = "Encode this file and";
 pub const ENCODE_WAITING: &str = "waiting";
 pub const STOP: &str = "Stop";
+pub const TIP_STOP: &str = "Stops the queue and deletes the unfinished file";
+pub const STOP_TITLE: &str = "Stop encoding?";
+pub const STOP_BODY: &str = "The unfinished file is deleted:";
+pub const STOP_WAITING: &str = "waiting stay in the queue for the next Encode.";
+pub const STOP_YES: &str = "Stop and delete it";
 pub const OPTIONS: &str = "Options";
 
 // First run
@@ -55,6 +60,8 @@ pub const SETUP_NONE_BODY: &str = concat!(
 #[cfg(not(windows))]
 pub const SETUP_DOWNLOAD: &str = concat!("Download ffmpeg (about ", ff_mb!(), " MB)");
 pub const SETUP_FAILED: &str = "ffmpeg is not ready";
+pub const SETUP_CHECKING: &str = "Looking for ffmpeg...";
+pub const SETUP_CANCELLED: &str = "Download cancelled";
 pub const RETRY: &str = "Try again";
 pub const CHOOSE_FOLDER: &str = "Choose a folder with ffmpeg";
 
@@ -204,8 +211,8 @@ pub const ADD_TO_QUEUE: &str = "Add to queue";
 pub const PAUSE: &str = "Pause";
 pub const RESUME: &str = "Resume";
 pub const PAUSED: &str = "Paused";
-pub const TO_QUEUE: &str = "Queue";
-pub const TO_EDITOR: &str = "Back to the file";
+pub const PAGE_FILE: &str = "File";
+pub const PAGE_QUEUE: &str = "Queue";
 pub const TAB_QUEUED: &str = "Queued";
 pub const TAB_COMPLETED: &str = "Completed";
 pub const QUEUE_EMPTY_TITLE: &str = "Nothing is waiting";
@@ -344,6 +351,7 @@ pub const NOT_ADDED: &str = "Not added";
 pub const TIP_ADD: &str = "Put this file in the queue with the settings as they are, and set up another";
 pub const TIP_ADD_DISABLED: &str = "Open a file first";
 pub const TIP_QUEUE: &str = "The jobs that wait, the one that runs and the ones that are done";
+pub const TIP_PAGE_FILE: &str = "The file you are setting up, with the presets";
 
 // When done
 pub const WHEN_DONE: &str = "When done";

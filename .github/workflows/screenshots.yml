@@ -1,0 +1,47 @@
+# Rifà gli screenshot del README su Linux, con video finti: si avvia a mano da Actions e lascia le immagini
+# per una settimana, da controllare e copiare in docs/.
+name: Screenshots
+
+on:
+  workflow_dispatch:
+  # Also on a pull request that changes the screenshots themselves, so they can be looked at before merging.
+  pull_request:
+    paths:
+      - .github/screenshots.sh
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Get ffmpeg
+        # The build Stiva itself downloads on Linux, checked against its SHA-256, as in the tests.
+        run: |
+          base=https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest
+          curl -fsSL --retry 3 "$base/checksums.sha256" -o checksums.sha256
+          name=$(awk '{print $2}' checksums.sha256 | grep -E '^ffmpeg-n[0-9]+\.[0-9]+-latest-linux64-gpl-[0-9]+\.[0-9]+\.tar\.xz$' | sort -V | tail -1)
+          echo "using $name"
+          curl -fsSL --retry 3 "$base/$name" -o ffmpeg.tar.xz
+          echo "$(grep " $name\$" checksums.sha256 | cut -d' ' -f1)  ffmpeg.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          tar -xJf ffmpeg.tar.xz -C "$RUNNER_TEMP/ffmpeg" --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
+          echo "STIVA_FFDIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+      - name: System libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libgl1-mesa-dri libegl1 \
+            libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 xvfb xdotool imagemagick fonts-noto-core
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+      - run: cargo build --release --locked
+      - run: bash .github/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 7

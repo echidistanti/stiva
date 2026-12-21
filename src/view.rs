@@ -21,11 +21,16 @@ pub enum Action {
     CloseSource,
     AddToQueue,
     Encode,
+    /// Stop was pressed: ask before the unfinished file is thrown away.
+    AskStop,
     Stop,
+    KeepEncoding,
     Pause,
     Resume,
-    TogglePage,
+    ShowEditor,
     ShowQueue,
+    /// Stops the download of ffmpeg at its next chunk.
+    CancelDownload,
     RemoveItem(u64),
     RetryItem(u64),
     /// Opens or closes a job on the queue page, to show the tracks it keeps.
@@ -151,6 +156,8 @@ fn audio_label(i: usize, t: &crate::probe::AudioTrack) -> String {
 }
 
 impl App {
+    /// Open files, then the two pages of the window as tabs that stay where they are, then the options at the right.
+    /// Built in the order it is read, so the keyboard goes from left to right.
     fn top_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let ready = self.tools().is_some();
         let flash = self.flash_level();
@@ -163,21 +170,21 @@ impl App {
                 if ui::pill(ui, s::OPEN_FILE, ui::Kind::Soft, ui::T_BODY).on_hover_text(s::TIP_OPEN).clicked() {
                     actions.push(Action::OpenPicker);
                 }
-            });
-            // The queue and the options sit at the right.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let kind = if self.show_options { ui::Kind::Selected } else { ui::Kind::Soft };
-                if ui::pill(ui, s::OPTIONS, kind, ui::T_BODY).on_hover_text(s::TIP_OPTIONS).clicked() {
-                    self.show_options = !self.show_options;
+                ui.add_space(12.0);
+                let file = ui::page_tab(ui, s::PAGE_FILE, self.page == Page::Editor, 0, 0.0).on_hover_text(s::TIP_PAGE_FILE);
+                if file.clicked() {
+                    actions.push(Action::ShowEditor);
                 }
-                let queue = match self.page {
-                    Page::Editor => ui::queue_button(ui, s::TO_QUEUE, self.queue.open(), flash).on_hover_text(s::TIP_QUEUE),
-                    Page::Queue => ui::pill(ui, s::TO_EDITOR, ui::Kind::Selected, ui::T_BODY),
-                };
+                let queue = ui::page_tab(ui, s::PAGE_QUEUE, self.page == Page::Queue, self.queue.open(), flash).on_hover_text(s::TIP_QUEUE);
                 if queue.clicked() {
-                    actions.push(Action::TogglePage);
+                    actions.push(Action::ShowQueue);
                 }
             });
+            ui::push_right(ui, ui::pill_width(ui, s::OPTIONS, ui::T_BODY));
+            let kind = if self.show_options { ui::Kind::Selected } else { ui::Kind::Soft };
+            if ui::pill(ui, s::OPTIONS, kind, ui::T_BODY).on_hover_text(s::TIP_OPTIONS).clicked() {
+                self.show_options = !self.show_options;
+            }
         });
     }
 
@@ -278,7 +285,21 @@ impl App {
 
     fn setup_card(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         match &self.setup {
-            Setup::Checking => {}
+            Setup::Checking => {
+                // Usually over in a moment: the card shows only if it takes long enough to be noticed.
+                let wait = std::time::Duration::from_millis(400);
+                if self.setup_started.elapsed() < wait {
+                    ui.ctx().request_repaint_after(wait);
+                    return;
+                }
+                ui.add_space((ui.available_height() * 0.18).max(10.0));
+                ui::card(ui, ui::CARD, Stroke::new(1.0, ui::LINE), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(ui::T_BODY).color(ui::MUTED));
+                        ui.label(muted(s::SETUP_CHECKING));
+                    });
+                });
+            }
             Setup::Downloading { status, frac } => {
                 ui.add_space((ui.available_height() * 0.18).max(10.0));
                 ui::card(ui, ui::CARD, Stroke::new(1.0, ui::LINE), |ui| {
@@ -287,6 +308,13 @@ impl App {
                     ui.add_space(8.0);
                     ui::bar(ui, *frac, ui::ACCENT);
                     ui.label(muted(status.clone()));
+                    // Only while bytes arrive: checking and unpacking take seconds and cannot be stopped halfway.
+                    if frac.is_some() {
+                        ui.add_space(6.0);
+                        if ui::button(ui, s::CANCEL, ui::Kind::Soft).clicked() {
+                            actions.push(Action::CancelDownload);
+                        }
+                    }
                 });
             }
             #[cfg(not(windows))]
@@ -334,8 +362,12 @@ impl App {
             Setup::Failed(why) => {
                 ui.add_space((ui.available_height() * 0.18).max(10.0));
                 let why = why.clone();
-                ui::card(ui, ui::CARD, Stroke::new(1.0, ui::DANGER_DIM), |ui| {
-                    ui.label(RichText::new(s::SETUP_FAILED).size(ui::T_HEADING).strong().color(ui::DANGER));
+                // A download the user called off is not an error.
+                let cancelled = why == crate::deps::CANCELLED;
+                let (title, color, edge) =
+                    if cancelled { (s::SETUP_CANCELLED, ui::TEXT, ui::LINE) } else { (s::SETUP_FAILED, ui::DANGER, ui::DANGER_DIM) };
+                ui::card(ui, ui::CARD, Stroke::new(1.0, edge), |ui| {
+                    ui.label(RichText::new(title).size(ui::T_HEADING).strong().color(color));
                     ui.label(muted(why));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
@@ -500,24 +532,30 @@ impl App {
                         self.tab = tab;
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    pill_menu(ui, s::PRESET_MORE, |ui| {
-                        if ui.button(s::PRESET_EXPORT).clicked() {
-                            actions.push(Action::ExportPreset);
-                        }
-                        if ui.button(s::PRESET_IMPORT).clicked() {
-                            actions.push(Action::ImportPreset);
-                        }
-                        if own && ui.button(s::PRESET_DELETE).clicked() {
-                            actions.push(Action::AskDelete);
-                        }
-                    });
-                    if ui::button(ui, s::PRESET_SAVE_AS, ui::Kind::Soft).clicked() {
-                        actions.push(Action::OpenSaveAs);
+                // At the right, as they are read: Save (for your own preset, once changed), Save as, then the menu.
+                let gap = 8.0;
+                ui.spacing_mut().item_spacing.x = gap;
+                let save = own && modified;
+                let right_w = ui::pill_width(ui, s::PRESET_SAVE_AS, ui::T_BODY)
+                    + gap
+                    + ui::pill_width(ui, s::PRESET_MORE, ui::T_BODY)
+                    + if save { ui::pill_width(ui, s::PRESET_SAVE, ui::T_BODY) + gap } else { 0.0 };
+                ui::push_right(ui, right_w);
+                if save && ui::button(ui, s::PRESET_SAVE, ui::Kind::Soft).clicked() {
+                    actions.push(Action::SavePreset);
+                }
+                if ui::button(ui, s::PRESET_SAVE_AS, ui::Kind::Soft).clicked() {
+                    actions.push(Action::OpenSaveAs);
+                }
+                pill_menu(ui, s::PRESET_MORE, |ui| {
+                    if ui.button(s::PRESET_EXPORT).clicked() {
+                        actions.push(Action::ExportPreset);
                     }
-                    if own && modified && ui::button(ui, s::PRESET_SAVE, ui::Kind::Soft).clicked() {
-                        actions.push(Action::SavePreset);
+                    if ui.button(s::PRESET_IMPORT).clicked() {
+                        actions.push(Action::ImportPreset);
+                    }
+                    if own && ui.button(s::PRESET_DELETE).clicked() {
+                        actions.push(Action::AskDelete);
                     }
                 });
             });
@@ -758,74 +796,84 @@ impl App {
         self.after_settings_edit(&before);
     }
 
+    /// Where the files go, at the left; the action of the window at the bottom right, where the eye ends up. Built in
+    /// the order it is read, so the keyboard reaches the path and its choices before the button that starts the work.
     fn destination_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let shown = self.out_dir_for_display();
         let paused = self.run.as_ref().map(Run::is_paused);
         let waiting = self.queue.waiting();
         let file_open = matches!(self.src, Src::Ready(_));
         let can_encode = self.can_encode();
+        let editor = self.page == Page::Editor;
+        // Says which files the button takes: the one in the window and the ones that wait.
+        let encode_text = match (file_open, waiting) {
+            (true, w) if w > 0 => format!("{} {w} {}", s::ENCODE_THIS_AND, s::ENCODE_WAITING),
+            (false, w) if w > 1 => format!("{} {w} files", s::ENCODE),
+            _ => s::ENCODE.to_string(),
+        };
+        let (pause_text, pause_action, pause_tip) = match paused {
+            Some(true) => (s::RESUME, Action::Resume, s::TIP_RESUME),
+            _ => (s::PAUSE, Action::Pause, s::TIP_PAUSE),
+        };
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // The action of the window is at the bottom right, where the eye ends up.
-                match paused {
-                    Some(paused) => {
-                        if ui::pill(ui, s::STOP, ui::Kind::Soft, ui::T_TITLE).clicked() {
-                            actions.push(Action::Stop);
-                        }
-                        let (text, action, tip) =
-                            if paused { (s::RESUME, Action::Resume, s::TIP_RESUME) } else { (s::PAUSE, Action::Pause, s::TIP_PAUSE) };
-                        if ui::pill(ui, text, ui::Kind::Primary, ui::T_TITLE).on_hover_text(tip).clicked() {
-                            actions.push(action);
-                        }
-                    }
-                    None => {
-                        // Says which files the button takes: the one in the window and the ones that wait.
-                        let text = match (file_open, waiting) {
-                            (true, w) if w > 0 => format!("{} {w} {}", s::ENCODE_THIS_AND, s::ENCODE_WAITING),
-                            (false, w) if w > 1 => format!("{} {w} files", s::ENCODE),
-                            _ => s::ENCODE.to_string(),
-                        };
-                        ui.add_enabled_ui(can_encode, |ui| {
-                            if ui::pill(ui, &text, ui::Kind::Primary, ui::T_TITLE).on_hover_text(s::TIP_ENCODE).clicked() {
-                                actions.push(Action::Encode);
-                            }
-                        });
-                    }
+            let gap = 8.0;
+            ui.spacing_mut().item_spacing.x = gap;
+            // What sits at the right, measured first: Add to queue in the editor, then Encode; while a file is being
+            // encoded, Stop and then Pause. Pause takes the corner where Encode was, so a second click on the same spot
+            // pauses, which can be undone, and never throws the work away.
+            let add_w = if editor { ui::pill_width(ui, s::ADD_TO_QUEUE, ui::T_BODY) + gap } else { 0.0 };
+            let right_w = add_w
+                + match paused {
+                    Some(_) => ui::pill_width(ui, s::STOP, ui::T_TITLE) + gap + ui::pill_width(ui, pause_text, ui::T_TITLE),
+                    None => ui::pill_width(ui, &encode_text, ui::T_TITLE),
+                };
+            // Where the file goes, as one group on the left: the path and what to do with it.
+            ui.label(muted(s::SAVE_TO));
+            // What the controls after the path take, so the path gets the rest and is cut at its end.
+            let controls = 270.0;
+            let room = (ui.available_width() - controls - right_w - 12.0).max(80.0);
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                clipped(ui, RichText::new(shown.display().to_string()).size(ui::T_CAPTION).color(ui::TEXT));
+            });
+            let mut next = self.dest_mode_next();
+            ui.add_enabled_ui(!next, |ui| {
+                if ui::button(ui, s::CHANGE, ui::Kind::Soft).clicked() {
+                    actions.push(Action::PickOutFolder);
                 }
-                // Next to the action of the window: the file in it goes into the queue instead, and the next one can be set up.
-                if self.page == Page::Editor {
-                    ui.add_enabled_ui(file_open, |ui| {
-                        let r = ui::button(ui, s::ADD_TO_QUEUE, ui::Kind::Soft);
-                        let r = if file_open { r.on_hover_text(s::TIP_ADD) } else { r.on_disabled_hover_text(s::TIP_ADD_DISABLED) };
-                        if r.clicked() {
-                            actions.push(Action::AddToQueue);
-                        }
-                    });
-                }
-                ui.add_space(12.0);
-                // Where the file goes, as one group on the left: the path and what to do with it.
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(muted(s::SAVE_TO));
-                    // What the controls after the path take, so the path gets the rest and is cut at its end.
-                    let controls = 270.0;
-                    let room = (ui.available_width() - controls).max(80.0);
-                    ui.scope(|ui| {
-                        ui.set_max_width(room);
-                        clipped(ui, RichText::new(shown.display().to_string()).size(ui::T_CAPTION).color(ui::TEXT));
-                    });
-                    let mut next = self.dest_mode_next();
-                    ui.add_enabled_ui(!next, |ui| {
-                        if ui::button(ui, s::CHANGE, ui::Kind::Soft).clicked() {
-                            actions.push(Action::PickOutFolder);
-                        }
-                    });
-                    if ui.checkbox(&mut next, s::NEXT_TO_SOURCE).changed() {
-                        self.set.dest_mode = if next { DestMode::NextToSource } else { DestMode::Folder };
-                        self.mark_dirty();
+            });
+            if ui.checkbox(&mut next, s::NEXT_TO_SOURCE).changed() {
+                self.set.dest_mode = if next { DestMode::NextToSource } else { DestMode::Folder };
+                self.mark_dirty();
+            }
+            ui::push_right(ui, right_w);
+            // Next to the action of the window: the file in it goes into the queue instead, and the next one can be set up.
+            if editor {
+                ui.add_enabled_ui(file_open, |ui| {
+                    let r = ui::button(ui, s::ADD_TO_QUEUE, ui::Kind::Soft);
+                    let r = if file_open { r.on_hover_text(s::TIP_ADD) } else { r.on_disabled_hover_text(s::TIP_ADD_DISABLED) };
+                    if r.clicked() {
+                        actions.push(Action::AddToQueue);
                     }
                 });
-            });
+            }
+            match paused {
+                Some(_) => {
+                    if ui::pill(ui, s::STOP, ui::Kind::Soft, ui::T_TITLE).on_hover_text(s::TIP_STOP).clicked() {
+                        actions.push(Action::AskStop);
+                    }
+                    if ui::pill(ui, pause_text, ui::Kind::Primary, ui::T_TITLE).on_hover_text(pause_tip).clicked() {
+                        actions.push(pause_action);
+                    }
+                }
+                None => {
+                    ui.add_enabled_ui(can_encode, |ui| {
+                        if ui::pill(ui, &encode_text, ui::Kind::Primary, ui::T_TITLE).on_hover_text(s::TIP_ENCODE).clicked() {
+                            actions.push(Action::Encode);
+                        }
+                    });
+                }
+            }
         });
     }
 
@@ -834,22 +882,29 @@ impl App {
             let span = run.job.span();
             let name = run.job.out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let frac = run.progress.and_then(|p| p.fraction(span));
+            // The queue page has its own choice of what to do when done, so it is never there twice.
+            let editor = self.page == Page::Editor;
             ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // The queue page has its own, so the choice is never there twice.
-                    if self.page == Page::Editor {
-                        when_done_box(ui, "when_done_strip", &mut self.when_done);
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        if run.is_paused() {
-                            ui.label(RichText::new(s::PAUSED).size(ui::T_BODY).strong().color(ui::WARN));
-                        } else {
-                            ui.label(RichText::new(s::ENCODING).size(ui::T_BODY).strong());
-                        }
-                        clipped(ui, muted(name));
-                    });
+                let right = if editor { when_done_width(ui) } else { 0.0 };
+                if run.is_paused() {
+                    ui.label(RichText::new(s::PAUSED).size(ui::T_BODY).strong().color(ui::WARN));
+                } else {
+                    ui.label(RichText::new(s::ENCODING).size(ui::T_BODY).strong());
+                }
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - right - 8.0).max(40.0));
+                    clipped(ui, muted(name));
                 });
+                if editor {
+                    ui::push_right(ui, right);
+                    when_done_box(ui, "when_done_strip", &mut self.when_done);
+                }
             });
+            // On the queue page the card of the file being encoded has the progress: here only the log, once.
+            if !editor {
+                log_box(ui, &run.log, false, "log_run");
+                return;
+            }
             ui.add_space(4.0);
             ui::bar(ui, frac, ui::ACCENT);
             ui.add_space(2.0);
@@ -892,22 +947,17 @@ impl App {
             return;
         };
         ui.horizontal(|ui| {
-            let right = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
-                if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
-                    actions.push(Action::Dismiss);
-                }
-            };
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                right(ui, actions);
-                if let Report::Done { out, .. } = report {
-                    if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
-                        actions.push(Action::OpenFile(out.clone()));
-                    }
-                    if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
-                        actions.push(Action::Reveal(out.clone()));
-                    }
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| match report {
+            let gap = ui.spacing().item_spacing.x;
+            let done = matches!(report, Report::Done { .. });
+            let right_w = ui::SMALL_BUTTON
+                + if done {
+                    ui::pill_width(ui, s::SHOW_IN_FOLDER, ui::T_BODY) + gap + ui::pill_width(ui, s::PLAY, ui::T_BODY) + gap
+                } else {
+                    0.0
+                };
+            ui.scope(|ui| {
+                ui.set_max_width((ui.available_width() - right_w - gap).max(80.0));
+                match report {
                     Report::Done { from, bytes, elapsed, .. } => {
                         ui.label(RichText::new(s::DONE).size(ui::T_BODY).strong().color(ui::SUCCESS));
                         clipped(ui, muted(format!("{name} · {} · {}", human_change(*from, *bytes), human_duration(elapsed.as_secs_f64()))));
@@ -924,8 +974,20 @@ impl App {
                         ui.label(RichText::new(s::SKIPPED).size(ui::T_CAPTION).color(ui::WARN));
                         clipped(ui, muted(p.display().to_string()));
                     }
-                });
+                }
             });
+            ui::push_right(ui, right_w);
+            if let Report::Done { out, .. } = report {
+                if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
+                    actions.push(Action::Reveal(out.clone()));
+                }
+                if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
+                    actions.push(Action::OpenFile(out.clone()));
+                }
+            }
+            if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
+                actions.push(Action::Dismiss);
+            }
         });
         if !log.is_empty() {
             log_box(ui, log, matches!(report, Report::Failed { .. }), "log_last");
@@ -959,28 +1021,65 @@ impl App {
         }
     }
 
+    /// Stop throws away the file being made and halts the queue: it asks first, as quitting does.
+    fn stop_modal(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if !self.confirm_stop {
+            return;
+        }
+        let Some(run) = &self.run else {
+            // The encode ended while the question was open: there is nothing left to stop.
+            self.confirm_stop = false;
+            return;
+        };
+        let name = run.job.out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let waiting = self.queue.waiting();
+        egui::Modal::new(egui::Id::NULL.with("stop")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(RichText::new(s::STOP_TITLE).size(ui::T_TITLE).strong());
+            ui.add_space(4.0);
+            ui.label(muted(format!("{} {name}", s::STOP_BODY)));
+            if waiting > 0 {
+                ui.label(muted(format!("{waiting} {}", s::STOP_WAITING)));
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                // The safe answer leads; the one that throws the work away is red and last.
+                if ui::pill(ui, s::QUIT_KEEP, ui::Kind::Primary, ui::T_BODY).clicked() {
+                    actions.push(Action::KeepEncoding);
+                }
+                if ui::button(ui, s::STOP_YES, ui::Kind::Danger).clicked() {
+                    actions.push(Action::Stop);
+                }
+            });
+        });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            actions.push(Action::KeepEncoding);
+        }
+    }
+
     /// Files of a batch that did not go into the queue, and why. It stays until the user closes it.
     fn refused_banner(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         const SHOWN: usize = 6;
         ui::card(ui, ui::CARD, Stroke::new(1.0, ui::WARN), |ui| {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
-                        actions.push(Action::DismissRefused);
+            ui.horizontal_top(|ui| {
+                // The text first and the button that closes it after, as they are read.
+                let w = (ui.available_width() - ui::SMALL_BUTTON - 8.0).max(80.0);
+                ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(w);
+                    let n = self.refused.len();
+                    let title = if n == 1 { s::REFUSED_ONE.to_string() } else { format!("{n} {}", s::REFUSED_MANY) };
+                    ui.label(RichText::new(title).size(ui::T_BODY).strong().color(ui::WARN));
+                    for (name, why) in self.refused.iter().take(SHOWN) {
+                        let why = why.lines().next().unwrap_or_default();
+                        ui.label(muted(format!("{name}: {why}")));
                     }
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        let n = self.refused.len();
-                        let title = if n == 1 { s::REFUSED_ONE.to_string() } else { format!("{n} {}", s::REFUSED_MANY) };
-                        ui.label(RichText::new(title).size(ui::T_BODY).strong().color(ui::WARN));
-                        for (name, why) in self.refused.iter().take(SHOWN) {
-                            let why = why.lines().next().unwrap_or_default();
-                            ui.label(muted(format!("{name}: {why}")));
-                        }
-                        if self.refused.len() > SHOWN {
-                            ui.label(muted(format!("and {} {}", self.refused.len() - SHOWN, s::REFUSED_MORE)));
-                        }
-                    });
+                    if self.refused.len() > SHOWN {
+                        ui.label(muted(format!("and {} {}", self.refused.len() - SHOWN, s::REFUSED_MORE)));
+                    }
                 });
+                if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
+                    actions.push(Action::DismissRefused);
+                }
             });
         });
         ui.add_space(12.0);
@@ -990,19 +1089,22 @@ impl App {
     fn notices(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         if let Some(t) = &self.toast {
             ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
-                        actions.push(Action::DismissToast);
-                    }
-                    if t.view_queue && self.page == Page::Editor && ui::button(ui, s::VIEW_QUEUE, ui::Kind::Soft).clicked() {
-                        actions.push(Action::ShowQueue);
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let color = if t.warn { ui::WARN } else { ui::SUCCESS };
-                        ui.label(RichText::new(&t.title).size(ui::T_BODY).strong().color(color));
-                        clipped(ui, muted(&t.detail));
-                    });
+                let gap = ui.spacing().item_spacing.x;
+                let view = t.view_queue && self.page == Page::Editor;
+                let right_w = ui::SMALL_BUTTON + if view { ui::pill_width(ui, s::VIEW_QUEUE, ui::T_BODY) + gap } else { 0.0 };
+                let color = if t.warn { ui::WARN } else { ui::SUCCESS };
+                ui.label(RichText::new(&t.title).size(ui::T_BODY).strong().color(color));
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - right_w - gap).max(40.0));
+                    clipped(ui, muted(&t.detail));
                 });
+                ui::push_right(ui, right_w);
+                if view && ui::button(ui, s::VIEW_QUEUE, ui::Kind::Soft).clicked() {
+                    actions.push(Action::ShowQueue);
+                }
+                if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
+                    actions.push(Action::DismissToast);
+                }
             });
         }
         self.undo_line(ui, actions);
@@ -1012,23 +1114,26 @@ impl App {
     fn undo_line(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let Some(text) = self.undo_text() else { return };
         ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
-                    actions.push(Action::DismissUndo);
-                }
-                if ui::button(ui, s::UNDO, ui::Kind::Soft).clicked() {
-                    actions.push(Action::Undo);
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    clipped(ui, muted(text));
-                });
+            let gap = ui.spacing().item_spacing.x;
+            let right_w = ui::pill_width(ui, s::UNDO, ui::T_BODY) + gap + ui::SMALL_BUTTON;
+            ui.scope(|ui| {
+                ui.set_max_width((ui.available_width() - right_w - gap).max(40.0));
+                clipped(ui, muted(text));
             });
+            ui::push_right(ui, right_w);
+            if ui::button(ui, s::UNDO, ui::Kind::Soft).clicked() {
+                actions.push(Action::Undo);
+            }
+            if ui::close(ui, s::DISMISS).on_hover_text(s::DISMISS).clicked() {
+                actions.push(Action::DismissUndo);
+            }
         });
     }
 
     /// Ctrl+O, Ctrl+Enter and Space, unless a question is open or the user is typing.
     fn shortcuts(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
-        let modal = self.ask.is_some() || self.confirm_quit || self.preset_name.is_some() || self.preset_delete.is_some();
+        let modal =
+            self.ask.is_some() || self.confirm_quit || self.confirm_stop || self.preset_name.is_some() || self.preset_delete.is_some();
         if modal || self.tools().is_none() {
             return;
         }
@@ -1106,24 +1211,30 @@ impl App {
                     self.qtab = tab;
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                when_done_box(ui, "when_done_queue", &mut self.when_done);
-                if self.qtab == QueueTab::Completed && finished > 0 && ui::button(ui, s::CLEAR_COMPLETED, ui::Kind::Ghost).clicked() {
-                    actions.push(Action::ClearFinished);
-                }
-                // One preset for everything that has not started yet.
-                if self.qtab == QueueTab::Queued && waiting > 0 {
-                    let button = ui::button(ui, s::CHANGE_PRESET, ui::Kind::Soft).on_hover_text(s::TIP_CHANGE_PRESET);
-                    egui::Popup::menu(&button).show(|ui| {
-                        for name in &presets {
-                            if ui.button(name).clicked() {
-                                actions.push(Action::ChangeQueuePreset(name.clone()));
-                            }
+            // At the right, as they are read: what the tab offers, then what to do when everything is done.
+            let gap = 8.0;
+            ui.spacing_mut().item_spacing.x = gap;
+            let change = self.qtab == QueueTab::Queued && waiting > 0;
+            let clear = self.qtab == QueueTab::Completed && finished > 0;
+            let right_w = when_done_width(ui)
+                + if change { ui::pill_width(ui, s::CHANGE_PRESET, ui::T_BODY) + gap } else { 0.0 }
+                + if clear { ui::pill_width(ui, s::CLEAR_COMPLETED, ui::T_BODY) + gap } else { 0.0 };
+            ui::push_right(ui, right_w);
+            // One preset for everything that has not started yet.
+            if change {
+                let button = ui::button(ui, s::CHANGE_PRESET, ui::Kind::Soft).on_hover_text(s::TIP_CHANGE_PRESET);
+                egui::Popup::menu(&button).show(|ui| {
+                    for name in &presets {
+                        if ui.button(name).clicked() {
+                            actions.push(Action::ChangeQueuePreset(name.clone()));
                         }
-                    });
-                }
-            });
+                    }
+                });
+            }
+            if clear && ui::button(ui, s::CLEAR_COMPLETED, ui::Kind::Ghost).clicked() {
+                actions.push(Action::ClearFinished);
+            }
+            when_done_box(ui, "when_done_queue", &mut self.when_done);
         });
         ui.add_space(10.0);
         let want_open = self.qtab == QueueTab::Queued;
@@ -1196,49 +1307,66 @@ impl App {
         hot: bool,
         actions: &mut Vec<Action>,
     ) {
+        let paused = self.run.as_ref().is_some_and(Run::is_paused);
         ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                match state {
-                    State::Waiting => {
-                        if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
-                            actions.push(Action::RemoveItem(id));
-                        }
-                        ui.label(muted(s::WAITING));
-                    }
-                    State::Running => {
-                        let paused = self.run.as_ref().is_some_and(Run::is_paused);
-                        if paused {
-                            ui.label(RichText::new(s::PAUSED).size(ui::T_CAPTION).color(ui::WARN));
-                        } else {
-                            ui.label(RichText::new(s::ENCODING).size(ui::T_CAPTION).color(ui::ACCENT_TEXT));
-                        }
-                    }
-                    State::Done { out, .. } => {
-                        if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
-                            actions.push(Action::RemoveItem(id));
-                        }
-                        if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
-                            actions.push(Action::OpenFile(out.clone()));
-                        }
-                        if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
-                            actions.push(Action::Reveal(out.clone()));
-                        }
-                    }
-                    State::Failed(_) | State::Stopped | State::Skipped(_) => {
-                        if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
-                            actions.push(Action::RemoveItem(id));
-                        }
-                        if ui::button(ui, s::RUN_AGAIN, ui::Kind::Soft).clicked() {
-                            actions.push(Action::RetryItem(id));
-                        }
+            // The name at the left, then what can be done with the job at the right, as they are read.
+            let gap = ui.spacing().item_spacing.x;
+            let small = |ui: &egui::Ui, t: &str| ui::text_width(ui, t, ui::T_CAPTION);
+            let right_w = match state {
+                State::Waiting => small(ui, s::WAITING) + gap + ui::SMALL_BUTTON,
+                State::Running => small(ui, if paused { s::PAUSED } else { s::ENCODING }),
+                State::Done { .. } => {
+                    ui::pill_width(ui, s::SHOW_IN_FOLDER, ui::T_BODY)
+                        + gap
+                        + ui::pill_width(ui, s::PLAY, ui::T_BODY)
+                        + gap
+                        + ui::SMALL_BUTTON
+                }
+                State::Failed(_) | State::Stopped | State::Skipped(_) => {
+                    ui::pill_width(ui, s::RUN_AGAIN, ui::T_BODY) + gap + ui::SMALL_BUTTON
+                }
+            };
+            ui.scope(|ui| {
+                ui.set_max_width((ui.available_width() - right_w - gap).max(60.0));
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui::chevron(ui, open, hot);
+                clipped(ui, RichText::new(name).size(ui::T_BODY).strong());
+            });
+            ui::push_right(ui, right_w);
+            match state {
+                State::Waiting => {
+                    ui.label(muted(s::WAITING));
+                    if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
+                        actions.push(Action::RemoveItem(id));
                     }
                 }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ui::chevron(ui, open, hot);
-                    clipped(ui, RichText::new(name).size(ui::T_BODY).strong());
-                });
-            });
+                State::Running => {
+                    if paused {
+                        ui.label(RichText::new(s::PAUSED).size(ui::T_CAPTION).color(ui::WARN));
+                    } else {
+                        ui.label(RichText::new(s::ENCODING).size(ui::T_CAPTION).color(ui::ACCENT_TEXT));
+                    }
+                }
+                State::Done { out, .. } => {
+                    if ui::button(ui, s::SHOW_IN_FOLDER, ui::Kind::Soft).clicked() {
+                        actions.push(Action::Reveal(out.clone()));
+                    }
+                    if ui::button(ui, s::PLAY, ui::Kind::Primary).clicked() {
+                        actions.push(Action::OpenFile(out.clone()));
+                    }
+                    if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
+                        actions.push(Action::RemoveItem(id));
+                    }
+                }
+                State::Failed(_) | State::Stopped | State::Skipped(_) => {
+                    if ui::button(ui, s::RUN_AGAIN, ui::Kind::Soft).clicked() {
+                        actions.push(Action::RetryItem(id));
+                    }
+                    if ui::close(ui, s::REMOVE).on_hover_text(s::REMOVE).clicked() {
+                        actions.push(Action::RemoveItem(id));
+                    }
+                }
+            }
         });
         ui.add_space(2.0);
         match state {
@@ -1349,14 +1477,18 @@ impl App {
                 ui.label(muted(name.clone()));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui::pill(ui, s::PRESET_DELETE_YES, ui::Kind::Primary, ui::T_BODY).clicked() {
-                        yes = true;
-                    }
-                    if ui::button(ui, s::PRESET_DELETE_NO, ui::Kind::Soft).clicked() {
+                    // The safe answer leads; the one that destroys the preset is red and last.
+                    if ui::pill(ui, s::PRESET_DELETE_NO, ui::Kind::Primary, ui::T_BODY).clicked() {
                         no = true;
+                    }
+                    if ui::button(ui, s::PRESET_DELETE_YES, ui::Kind::Danger).clicked() {
+                        yes = true;
                     }
                 });
             });
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                no = true;
+            }
             if yes {
                 self.delete_preset(&name);
             }
@@ -1417,10 +1549,16 @@ impl App {
                     self.expanded.insert(id);
                 }
             }
-            Action::Stop => self.stop(),
+            Action::AskStop => self.confirm_stop = true,
+            Action::Stop => {
+                self.confirm_stop = false;
+                self.stop();
+            }
+            Action::KeepEncoding => self.confirm_stop = false,
             Action::Pause => self.pause(),
             Action::Resume => self.resume(),
-            Action::TogglePage => self.page = if self.page == Page::Editor { Page::Queue } else { Page::Editor },
+            Action::ShowEditor => self.page = Page::Editor,
+            Action::CancelDownload => crate::deps::CANCEL.store(true, std::sync::atomic::Ordering::Relaxed),
             Action::ShowQueue => {
                 self.page = Page::Queue;
                 self.toast = None;
@@ -1500,14 +1638,37 @@ impl App {
     }
 }
 
-/// "When done" choice, the same in the strip and on the queue page.
+/// Width of the "When done" menu.
+const WHEN_DONE_W: f32 = 150.0;
+
+/// One of the bars at the bottom of the window: the whole width, its own background and a line along its top, as a
+/// panel has.
+fn bottom_bar(ui: &mut egui::Ui, fill: egui::Color32, margin: Margin, add: impl FnOnce(&mut egui::Ui)) {
+    let rect = egui::Frame::new()
+        .fill(fill)
+        .inner_margin(margin)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        })
+        .response
+        .rect;
+    ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, ui::LINE));
+}
+
+/// "When done" choice, the same in the strip and on the queue page: its name, then the menu.
 fn when_done_box(ui: &mut egui::Ui, id: &str, value: &mut WhenDone) {
-    egui::ComboBox::from_id_salt(id).selected_text(value.label()).width(150.0).show_ui(ui, |ui| {
+    ui.label(muted(s::WHEN_DONE));
+    egui::ComboBox::from_id_salt(id).selected_text(value.label()).width(WHEN_DONE_W).show_ui(ui, |ui| {
         for w in WhenDone::ALL {
             ui.selectable_value(value, w, w.label());
         }
     });
-    ui.label(muted(s::WHEN_DONE));
+}
+
+/// The room `when_done_box` takes in a row, to make way for it before it is drawn.
+fn when_done_width(ui: &egui::Ui) -> f32 {
+    ui::text_width(ui, s::WHEN_DONE, ui::T_CAPTION) + ui.spacing().item_spacing.x + WHEN_DONE_W
 }
 
 fn filters_tab(ui: &mut egui::Ui, f: &mut Filters) {
@@ -1642,17 +1803,18 @@ fn source_details(
 ) {
     let info = &src.info;
     let name = info.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            if ui::close(ui, s::CLOSE_SOURCE).on_hover_text(s::CLOSE_SOURCE).clicked() {
-                *close = true;
-            }
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                clipped(ui, RichText::new(name).size(ui::T_TITLE).strong());
-                clipped(ui, muted(info.path.display().to_string()));
-            });
+    ui.horizontal_top(|ui| {
+        // The name and the path first, then the button that closes the file, as they are read.
+        let w = (ui.available_width() - ui::SMALL_BUTTON - 8.0).max(80.0);
+        ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            clipped(ui, RichText::new(name).size(ui::T_TITLE).strong());
+            clipped(ui, muted(info.path.display().to_string()));
         });
+        if ui::close(ui, s::CLOSE_SOURCE).on_hover_text(s::CLOSE_SOURCE).clicked() {
+            *close = true;
+        }
     });
     ui.add_space(6.0);
     ui.label(muted(info_line(info)));
@@ -1910,38 +2072,25 @@ impl eframe::App for App {
         });
 
         let ready = self.tools().is_some();
-        if ready {
-            egui::Panel::bottom("dest").frame(egui::Frame::new().fill(ui::PANEL).inner_margin(Margin::symmetric(16, 10))).show(ui, |ui| {
-                self.destination_bar(ui, &mut actions);
-            });
-            self.expire_notices();
-            if self.undo.is_some() || self.toast.is_some() {
-                egui::Panel::bottom("undo").frame(egui::Frame::new().fill(ui::PANEL).inner_margin(Margin::symmetric(16, 6))).show(
-                    ui,
-                    |ui| {
-                        self.notices(ui, &mut actions);
-                    },
-                );
-            }
-            if self.run.is_some() || self.last.is_some() {
-                egui::Panel::bottom("strip").frame(egui::Frame::new().fill(ui::CARD).inner_margin(Margin::symmetric(16, 10))).show(
-                    ui,
-                    |ui| {
-                        self.strip(ui, &mut actions);
-                    },
-                );
-            }
-        }
-
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(ui::BG).inner_margin(Margin::same(16))).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(ui::BG)).show(ui, |ui| {
             if !ready {
-                self.setup_card(ui, &mut actions);
+                egui::Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    self.setup_card(ui, &mut actions);
+                });
                 return;
             }
+            // The content first and the bars at the bottom after it: the keyboard goes through the file and the presets
+            // before it reaches the buttons that start the work. The bars take the height they had in the last frame.
+            let full = ui.max_rect();
+            let split = (full.bottom() - self.bars_height).max(full.top());
+            let top = egui::Rect::from_min_max(full.min, egui::pos2(full.right(), split));
+            let mut content =
+                ui.new_child(egui::UiBuilder::new().max_rect(top.shrink(16.0)).layout(egui::Layout::top_down(egui::Align::Min)));
             if !self.refused.is_empty() {
-                self.refused_banner(ui, &mut actions);
+                self.refused_banner(&mut content, &mut actions);
             }
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut content, |ui| match self.page {
                 Page::Editor if ui.available_width() >= WIDE_AT => {
                     // Side by side: the file on the left, what to do with it on the right, all in view.
                     let gap = 12.0;
@@ -1966,12 +2115,29 @@ impl eframe::App for App {
                 }
                 Page::Queue => self.queue_page(ui, &mut actions),
             });
+            let bottom = egui::Rect::from_min_max(egui::pos2(full.left(), split), egui::pos2(full.right(), full.bottom().max(split + 1.0)));
+            let mut bars = ui.new_child(egui::UiBuilder::new().max_rect(bottom).layout(egui::Layout::top_down(egui::Align::Min)));
+            bars.spacing_mut().item_spacing.y = 0.0;
+            if self.run.is_some() || self.last.is_some() {
+                bottom_bar(&mut bars, ui::CARD, Margin::symmetric(16, 10), |ui| self.strip(ui, &mut actions));
+            }
+            self.expire_notices();
+            if self.undo.is_some() || self.toast.is_some() {
+                bottom_bar(&mut bars, ui::PANEL, Margin::symmetric(16, 6), |ui| self.notices(ui, &mut actions));
+            }
+            bottom_bar(&mut bars, ui::PANEL, Margin::symmetric(16, 10), |ui| self.destination_bar(ui, &mut actions));
+            let used = bars.min_rect().height();
+            if (used - self.bars_height).abs() > 0.5 {
+                self.bars_height = used;
+                ui.ctx().request_repaint();
+            }
         });
 
         if self.show_options {
             self.options_area(&ctx, &mut actions);
         }
         self.ask_modal(&ctx, &mut actions);
+        self.stop_modal(&ctx, &mut actions);
         self.power_modal(&ctx, &mut actions);
         self.preset_modals(&ctx);
         self.quit_modal(&ctx);

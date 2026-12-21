@@ -9,6 +9,13 @@ use std::io::Cursor;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set by the window's Cancel while ffmpeg downloads; the download stops at its next chunk.
+pub static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// What a cancelled download ends with; the window tells it apart from a failure.
+pub const CANCELLED: &str = "The download was cancelled.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tools {
@@ -130,6 +137,9 @@ fn fetch(url: &str, progress: &mut dyn FnMut(Option<f32>)) -> Result<Vec<u8>, St
     let mut buf = vec![0u8; 64 * 1024];
     let mut last = 0.0f32;
     loop {
+        if CANCEL.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
         let n = reader.read(&mut buf).map_err(|e| format!("{url}: {e}"))?;
         if n == 0 {
             break;

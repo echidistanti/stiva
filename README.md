@@ -63,7 +63,8 @@ Stiva is not code signed. See [Troubleshooting](#troubleshooting) if Windows, ma
 1. Open one or more files: *Open files*, `Ctrl+O`, paths copied in your file manager and pasted with `Ctrl+V`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
 2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
-4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*.
+4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*. The *File* and *Queue* tabs at the top switch between the file you are setting up and the queue.
+5. While a file is being encoded, *Pause* takes the corner where *Encode* was; *Stop* sits to its left and asks before it throws the unfinished file away.
 
 If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+V` open the paths on the clipboard, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too). On macOS every `Ctrl` is `⌘`; there the Finder copies a file's name rather than its path, so drag the files in, or copy them with `⌥⌘C` (*Copy as Pathname*) before `⌘V`.
 
@@ -141,7 +142,7 @@ packaging/macos/build-app.sh 0.4.2                     # on macOS, after cargo b
 
 Without ffmpeg, the tests that encode skip themselves. On Linux no extra packages are needed to build: the window, graphics and D-Bus libraries are loaded when the program starts.
 
-**Releases are built by GitHub.** Publishing a release with a new tag starts `release.yml`, which builds `stiva.exe` on a Windows runner and attaches the `.7z`, builds the AppImage on Ubuntu 22.04 and attaches it with its `.zsync` file, builds the Mac app on an Apple Silicon runner and attaches its zip, then `installer.yml` builds the setup with [Inno Setup](https://jrsoftware.org/isinfo.php) and attaches it. `ci.yml` builds all three on every push, runs the tests and checks the formatting; its artifacts are the exe, the AppImage and the zipped Mac app, kept for a week.
+**Releases are built by GitHub.** Publishing a release with a new tag starts `release.yml`, which builds `stiva.exe` on a Windows runner and attaches the `.7z`, builds the AppImage on Ubuntu 22.04 and attaches it with its `.zsync` file, builds the Mac app on an Apple Silicon runner and attaches its zip, then `installer.yml` builds the setup with [Inno Setup](https://jrsoftware.org/isinfo.php) and attaches it. `ci.yml` builds all three on every push, runs the tests and checks the formatting; its artifacts are the exe, the AppImage and the zipped Mac app, kept for a week. `screenshots.yml` (*Actions → Screenshots → Run workflow*) starts Stiva on a virtual display with made-up videos, drives it with `xdotool` through `.github/screenshots.sh`, and keeps the images for a week, ready to copy into `docs/`.
 
 ## Project layout
 
@@ -153,7 +154,7 @@ Without ffmpeg, the tests that encode skip themselves. On Linux no extra package
 | `src/presets.rs`, `queue.rs`, `settings.rs` | presets, queue and settings, as JSON |
 | `src/after.rs`, `platform.rs` | *When done*; notification, taskbar, sleep, shutdown and *Show in folder* (Windows Runtime or D-Bus) |
 | `src/deps.rs`, `strings.rs` | finding, downloading and checking ffmpeg; every user-visible text |
-| `installer/`, `packaging/`, `.github/workflows/` | the Inno Setup script; the AppImage script and desktop entry, the Mac app script and `Info.plist`; CI, release and installer workflows |
+| `installer/`, `packaging/`, `.github/workflows/` | the Inno Setup script; the AppImage script and desktop entry, the Mac app script and `Info.plist`; CI, release, installer and screenshot workflows |
 
 ## Contributing
 
