@@ -136,8 +136,8 @@ cargo run                                              # debug build, Windows or
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
 cargo build --release --target x86_64-pc-windows-gnu   # a Windows exe from Linux (mingw-w64)
-packaging/linux/build-appimage.sh 0.4.2                # on Linux, after cargo build --release: dist/stiva-0.4.2-linux-x86_64.AppImage
-packaging/macos/build-app.sh 0.4.2                     # on macOS, after cargo build --release: dist/stiva-0.4.2-macos-arm64.zip
+packaging/linux/build-appimage.sh 0.5.0                # on Linux, after cargo build --release: dist/stiva-0.5.0-linux-x86_64.AppImage
+packaging/macos/build-app.sh 0.5.0                     # on macOS, after cargo build --release: dist/stiva-0.5.0-macos-arm64.zip
 ```
 
 Without ffmpeg, the tests that encode skip themselves. On Linux no extra packages are needed to build: the window, graphics and D-Bus libraries are loaded when the program starts.
