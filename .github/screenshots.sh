@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Rifà gli screenshot del README: Stiva su un server X virtuale grande quanto la sua finestra (1100×760), con video
+# finti fatti da ffmpeg in /home/user/Videos e l'ffmpeg indicato da STIVA_FFDIR. Niente clic: i file arrivano dalla
+# riga di comando e la codifica parte con Ctrl+Invio. Le immagini finiscono in shots/, da controllare e copiare in docs/.
+set -euo pipefail
+bin="$PWD/target/release/stiva"
+out="$PWD/shots"
+mkdir -p "$out"
+
+export HOME=/home/user XDG_DATA_HOME=/home/user/.local/share XDG_CONFIG_HOME=/home/user/.config
+videos="$HOME/Videos"
+mkdir -p "$videos/Stiva" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+# La cartella Video del sistema, da cui Stiva ricava dove salvare (~/Videos/Stiva).
+printf 'XDG_VIDEOS_DIR="$HOME/Videos"\n' > "$XDG_CONFIG_HOME/user-dirs.dirs"
+
+# Tre video finti: un'immagine di prova che si muove e un tono, come una clip qualsiasi.
+make_video() { # nome, larghezza x altezza, secondi
+    "$STIVA_FFDIR/ffmpeg" -loglevel error -y -f lavfi -i "testsrc2=size=$2:rate=30" -f lavfi -i "sine=frequency=440:sample_rate=44100" \
+        -t "$3" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -ac 1 "$videos/$1"
+}
+make_video "Holiday clip 1080p.mp4" 1920x1080 20
+make_video "Interview.mp4" 1280x720 30
+make_video "Concert.mp4" 1920x1080 40
+
+Xvfb :99 -screen 0 1100x760x24 -nolisten tcp &
+export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+sleep 2
+
+# Prima di ogni scatto il puntatore va in un angolo vuoto, così niente resta evidenziato.
+shot() { xdotool mousemove 1090 380; sleep "${2:-1.5}"; import -window root "$out/$1.png"; }
+# $@: i file da aprire.
+open_app() {
+    pkill -x stiva && sleep 1 || true
+    "$bin" "$@" &
+    sleep 20
+    pgrep -x stiva > /dev/null || { echo "Stiva non è partita" >&2; exit 1; }
+    # Senza un window manager nessuno dà il fuoco alla finestra, e i tasti non arriverebbero.
+    xdotool search --sync --name '^Stiva$' windowfocus --sync
+}
+
+# Un file solo: si apre nell'editor, con i preset accanto.
+open_app "$videos/Holiday clip 1080p.mp4"
+shot editor
+
+# Tre file insieme: vanno dritti in coda, che si apre da sola.
+open_app "$videos/Holiday clip 1080p.mp4" "$videos/Interview.mp4" "$videos/Concert.mp4"
+shot queue
+
+# Ctrl+Invio avvia la coda; Ctrl tenuto a parte, altrimenti i tasti arrivano tutti insieme e la finestra non li vede.
+xdotool keydown ctrl sleep 0.2 key Return sleep 0.2 keyup ctrl
+shot encoding 5
+pkill -x stiva || true
