@@ -2,3 +2,4 @@
 installer/output/
 *.part
 /dist
+/dist-new
