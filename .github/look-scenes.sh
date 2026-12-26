@@ -23,9 +23,14 @@ if want tracks; then
 fi
 if want done; then scene done 1100 760 queue=done; click 230 64; click 172 128; shot completed; click 780 128; shot cleared; fi
 if want refused; then scene refused 1100 760 -- "$H1" "$videos/Notes.txt" "$videos/Shopping list.txt"; shot refused 3; fi
-if want failed; then scene failed 1100 760 -- "$videos/Notes.txt"; shot failed 2; fi
+if want failed; then scene failed 1100 760 -- "$videos/Notes.txt"; shot failed 2; click 52 206; shot failed-details; fi
 if want many; then scene many 1100 760 -- "$videos/Festival.mkv"; shot many; click 925 728; shot toast; fi
 if want sound; then scene sound 1100 760 -- "$videos/Song.flac"; shot sound; fi
+if want finished; then
+    scene finished 1100 760 -- "$videos/Song.flac"; click 77 268; combo Return; sleep 6; shot finished
+    click 154 64; shot finished-file
+    click 45 675; shot finished-log
+fi
 if want options; then scene options 1100 760 -- "$H1"; click 1043 64; shot options; fi
 if want customize; then
     scene customize 1100 1000 customize -- "$H1"; shot output
@@ -46,6 +51,7 @@ if want mine; then scene mine 1100 1100 customize mine -- "$H1"; shot mine
 fi
 if want min; then
     scene min 900 600 -- "$H1"; shot min
+    click 104 228; shot min-tracks
     click 230 64; shot min-queue
 fi
 if want min-many; then scene min-many 900 600 customize -- "$videos/Festival.mkv"; shot min-many; wheel 450 300 8; shot min-many-low; fi

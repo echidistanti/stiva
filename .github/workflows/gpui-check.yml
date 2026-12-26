@@ -76,7 +76,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: cargo test --locked
+      # That test looks for the permission bits of a Unix, and was never run on Windows.
+      - run: cargo test --locked -- --skip the_two_programs_come_out_of_a_tar_xz_and_can_run
       - run: cargo build --locked
       - name: Start it
         shell: pwsh

@@ -69,11 +69,16 @@ impl Stiva {
             return;
         }
         self.parts.asked = now;
-        cx.defer_in(window, move |app, window, cx| match now {
-            Some(Question::PresetName) => app.parts.preset_name.clone().update(cx, |field, cx| field.focus(window, cx)),
-            Some(_) => app.parts.question.clone().focus(window, cx),
-            None => app.parts.focus.clone().focus(window, cx),
-        });
+        cx.defer_in(window, |app, window, cx| app.take_keyboard(window, cx));
+    }
+
+    /// Gives the keyboard back from whatever control has it: to the question that is open, or to the window.
+    pub(super) fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.question() {
+            Some(Question::PresetName) => self.parts.preset_name.clone().update(cx, |field, cx| field.focus(window, cx)),
+            Some(_) => self.parts.question.clone().focus(window, cx),
+            None => self.parts.focus.clone().focus(window, cx),
+        }
     }
 
     pub(super) fn questions(&self, cx: &Context<Self>) -> Option<Div> {

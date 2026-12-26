@@ -759,7 +759,7 @@ impl Render for Stiva {
             .on_action(cx.listener(|app, _: &Dismiss, window, cx| app.escape(window, cx)))
             .on_key_down(cx.listener(Self::key_down))
             // A press takes the keyboard from whatever had it; a field under the pointer takes it for itself right after.
-            .capture_any_mouse_down(cx.listener(|app, _, window, cx| app.parts.focus.clone().focus(window, cx)))
+            .capture_any_mouse_down(cx.listener(|app, _, window, cx| app.take_keyboard(window, cx)))
             .on_drag_move(cx.listener(|app, _: &gpui_kit::DragMoveEvent<ExternalPaths>, _, cx| {
                 if !app.parts.files_over {
                     app.parts.files_over = true;

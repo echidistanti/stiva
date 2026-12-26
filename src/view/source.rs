@@ -123,7 +123,7 @@ impl Stiva {
                     .child(empty_icon(hovering))
                     .child(div().pt(u(12.0)).child(strong(if hovering { s::DROP_RELEASE } else { s::DROP_TITLE }, T_HEADING).text_center()))
                     // GPUI counts the space that ends a line as part of it: with room for one more, the lines end where they did.
-                    .child(div().pt(u(6.0)).mx(u(-1.7)).child(muted(s::DROP_BODY).text_center())),
+                    .child(div().pt(u(6.0)).mx(u(-1.2)).child(muted(s::DROP_BODY).text_center())),
             ),
             Src::Scanning(p) => edge(card(LINE)).child(
                 h_flex()

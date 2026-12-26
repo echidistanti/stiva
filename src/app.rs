@@ -27,8 +27,6 @@ pub const START_SIZE: [f32; 2] = [1100.0, 760.0];
 const LOG_LINES: usize = 4000;
 /// How long the settings wait after the last change before they are written.
 const SAVE_AFTER: Duration = Duration::from_millis(800);
-/// By then the desktop has given the window its size and its frame.
-const OPENED_AFTER: Duration = Duration::from_millis(400);
 /// The search for ffmpeg is usually over in a moment: the window says it is searching only past this.
 pub const SETUP_QUIET: Duration = Duration::from_millis(400);
 
@@ -1210,26 +1208,24 @@ impl Stiva {
         self.open_files(files.into_iter().filter(|p| p.is_file()).collect());
     }
 
-    /// Brings the window to the size it was asked for, a moment after it opened. The size the system hears has the
-    /// shadow in it on some desktops and not on others: left alone, the window would grow or shrink by that at every run.
+    /// Brings the window to the size it was asked for, as soon as it is drawn. The size the system hears has the shadow
+    /// in it on some desktops and not on others: left alone, the window would grow or shrink by that at every run.
     fn settle_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (want, _) = opening_size(&self.set, cx);
         cx.spawn_in(window, async move |this, cx| {
-            // The first drawing can take a while, and only then the desktop hears about the shadow.
-            for _ in 0..100 {
-                cx.background_executor().timer(OPENED_AFTER / 4).await;
-                let drawn = |window: &mut Window, _: &mut gpui_kit::App| {
-                    window.client_inset().is_some() || matches!(window.window_decorations(), gpui_kit::Decorations::Server)
-                };
-                if cx.update(drawn).unwrap_or(true) {
-                    break;
-                }
-            }
-            cx.background_executor().timer(OPENED_AFTER).await;
-            let _ = cx.update(|window, cx| {
-                this.update(cx, |app, cx| {
-                    app.opened = true;
-                    let tiled = matches!(window.window_decorations(), gpui_kit::Decorations::Client { tiling } if tiling.is_tiled());
+            // The first drawing can take a while, and only then the desktop hears about the shadow; its answer takes a
+            // moment more.
+            let (mut drawn, mut tries) = (0, 0);
+            while drawn < 5 && tries < 200 {
+                cx.background_executor().timer(Duration::from_millis(80)).await;
+                tries += 1;
+                let look = |window: &mut Window, _: &mut gpui_kit::App| {
+                    use gpui_kit::Decorations;
+                    let decorations = window.window_decorations();
+                    if window.client_inset().is_none() && !matches!(decorations, Decorations::Server) {
+                        return false;
+                    }
+                    let tiled = matches!(decorations, Decorations::Client { tiling } if tiling.is_tiled());
                     if !tiled && !window.is_maximized() && !window.is_fullscreen() {
                         let (outer, inner) = (window.bounds().size, window.inner_window_bounds().get_bounds().size);
                         let off = [want[0] - inner.width.as_f32(), want[1] - inner.height.as_f32()];
@@ -1237,6 +1233,17 @@ impl Stiva {
                             window.resize(size(outer.width + px(off[0]), outer.height + px(off[1])));
                         }
                     }
+                    true
+                };
+                match cx.update(look) {
+                    Ok(true) => drawn += 1,
+                    Ok(false) => {}
+                    Err(_) => return,
+                }
+            }
+            let _ = cx.update(|window, cx| {
+                this.update(cx, |app, cx| {
+                    app.opened = true;
                     app.track_window(window, cx);
                     app.settle(window, cx);
                 })
