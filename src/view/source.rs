@@ -3,7 +3,7 @@
 use super::{Action, Folded, on};
 use crate::app::{Source, Src, Stiva};
 use crate::brand::ACCENT;
-use crate::controls::{button, card, check, close, empty_icon, field, fold, level, muted, say, strong};
+use crate::controls::{button, card, check, close, edge, empty_icon, field, fold, level, muted, say, strong, whole};
 use crate::model::Container;
 use crate::probe::{AudioTrack, SourceInfo, SubTrack, channel_name, human_bitrate, human_duration, human_size};
 use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_HEADING, T_TITLE, col, u};
@@ -113,7 +113,7 @@ impl Stiva {
     /// `hovering`: files are held over the window. `wide`: beside the settings, with room for the tracks; above them
     /// they would push the settings off the screen, and fold away.
     pub(super) fn source_card(&self, hovering: bool, wide: bool, cx: &Context<Self>) -> Div {
-        let edge = |c: Div| if hovering { c.border(px(1.5)).border_color(col(ACCENT)) } else { c };
+        let edge = |c: Div| if hovering { c.border_color(col(ACCENT)).relative().child(edge(11.0, 0.5, ACCENT)) } else { c };
         match &self.src {
             Src::Empty => edge(card(LINE)).child(
                 v_flex()
@@ -122,7 +122,8 @@ impl Stiva {
                     .pb(u(20.0))
                     .child(empty_icon(hovering))
                     .child(div().pt(u(12.0)).child(strong(if hovering { s::DROP_RELEASE } else { s::DROP_TITLE }, T_HEADING).text_center()))
-                    .child(div().pt(u(6.0)).child(muted(s::DROP_BODY).text_center())),
+                    // GPUI counts the space that ends a line as part of it: a touch more room, and the lines end where they did.
+                    .child(div().pt(u(6.0)).mx(u(-3.0)).child(muted(s::DROP_BODY).text_center())),
             ),
             Src::Scanning(p) => edge(card(LINE)).child(
                 h_flex()
@@ -165,7 +166,7 @@ impl Stiva {
             .child(close("close-source", s::CLOSE_SOURCE).on_click(on(cx, || Action::CloseSource)));
         let sound_only = info.video.is_none() && !self.set.encode.container.audio_only() && !info.audio.is_empty();
         let body =
-            v_flex().child(head).child(div().pt(u(12.0)).child(muted(info_line(info)))).when(sound_only, |c| {
+            v_flex().child(head).child(div().pt(u(12.0)).mr(u(-4.0)).child(muted(whole(&info_line(info))))).when(sound_only, |c| {
                 let ways = [(Container::Mp3, s::MAKE_MP3), (Container::M4a, s::MAKE_M4A), (Container::Opus, s::MAKE_OPUS)];
                 c.child(div().pt(u(14.0)).child(crate::controls::amber(s::NO_PICTURE))).child(
                     h_flex().flex_wrap().pt(u(10.0)).gap_x(u(gap)).gap_y(u(6.0)).children(

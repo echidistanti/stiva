@@ -6,11 +6,11 @@ use super::{Action, COPIED_FOR, Folded, Frame, on};
 use crate::after::WhenDone;
 use crate::app::{Last, Page, Report, Run, Src, Stiva};
 use crate::brand::ACCENT;
-use crate::controls::{ROW, button, card, check, choice, close, fold, level, muted, pick, pill, say, strong};
+use crate::controls::{ROW, button, card, check, choice, close, fold, level, muted, only_if, pick, pill, say, strong};
 use crate::probe::{human_change, human_duration, human_size};
 use crate::skin::{CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u};
 use crate::strings as s;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, label::Label, scroll::ScrollableElement as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, label::Label, scroll::ScrollableElement as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{ClipboardItem, Context, Div, ScrollStrategy, Window, div, uniform_list};
 use std::time::Instant;
@@ -295,7 +295,9 @@ impl Stiva {
             // end when there is no room for all of it.
             .child(level(muted(s::SAVE_TO)).flex_shrink_0())
             .child(h_flex().h(u(ROW)).min_w(u(80.0)).child(say(path, T_CAPTION, TEXT).min_w_0().truncate()))
-            .child(button("change-folder", s::CHANGE, Kind::Soft, cx).disabled(next).on_click(on(cx, || Action::PickOutFolder)))
+            .child(
+                only_if(!next, button("change-folder", s::CHANGE, Kind::Soft, cx), Kind::Soft).on_click(on(cx, || Action::PickOutFolder)),
+            )
             .child(
                 check("next-to-source", s::NEXT_TO_SOURCE, s::NEXT_TO_SOURCE, next, true)
                     .flex_shrink_0()
@@ -306,8 +308,7 @@ impl Stiva {
             // Next to the action of the window: the file in it goes into the queue instead, and the next one can be set up.
             .when(self.page == Page::Editor, |r| {
                 r.child(
-                    button("add-to-queue", s::ADD_TO_QUEUE, Kind::Soft, cx)
-                        .disabled(!file_open)
+                    only_if(file_open, button("add-to-queue", s::ADD_TO_QUEUE, Kind::Soft, cx), Kind::Soft)
                         .tooltip(if file_open { s::TIP_ADD } else { s::TIP_ADD_DISABLED })
                         .on_click(on(cx, || Action::AddToQueue)),
                 )
@@ -324,9 +325,8 @@ impl Stiva {
                 )
             }
             None => row.child(
-                pill("encode", encode, Kind::Primary, T_TITLE, cx)
+                only_if(self.can_encode(), pill("encode", encode, Kind::Primary, T_TITLE, cx), Kind::Primary)
                     .tooltip(s::TIP_ENCODE)
-                    .disabled(!self.can_encode())
                     .on_click(on(cx, || Action::Encode)),
             ),
         }

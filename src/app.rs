@@ -1215,6 +1215,16 @@ impl Stiva {
     fn settle_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (want, _) = opening_size(&self.set, cx);
         cx.spawn_in(window, async move |this, cx| {
+            // The first drawing can take a while, and only then the desktop hears about the shadow.
+            for _ in 0..100 {
+                cx.background_executor().timer(OPENED_AFTER / 4).await;
+                let drawn = |window: &mut Window, _: &mut gpui_kit::App| {
+                    window.client_inset().is_some() || matches!(window.window_decorations(), gpui_kit::Decorations::Server)
+                };
+                if cx.update(drawn).unwrap_or(true) {
+                    break;
+                }
+            }
             cx.background_executor().timer(OPENED_AFTER).await;
             let _ = cx.update(|window, cx| {
                 this.update(cx, |app, cx| {
@@ -1251,9 +1261,11 @@ impl Stiva {
                 return;
             }
             g.size = room;
-            // Wayland does not tell a window where it is.
+            // Wayland does not tell a window where it is. Where the desktop draws the frame there is no shadow, but the
+            // next run opens the window as if there was: that is made up for here, or the window would wander.
             if cx.compositor_name() != "Wayland" {
-                g.pos = Some(at);
+                let bare = matches!(window.window_decorations(), gpui_kit::Decorations::Server);
+                g.pos = Some(if bare { at.map(|side| side + SHADOW / 2.0) } else { at });
             }
         }
         if self.geom.as_ref() != Some(&g) {

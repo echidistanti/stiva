@@ -41,7 +41,8 @@ if want mp3; then scene mp3 1100 1000 customize encode=mp3 -- "$H1"; shot mp3; c
 if want mine; then scene mine 1100 1100 customize mine -- "$H1"; shot mine
     click 612 693; raw format-list; xdotool key Escape; sleep 0.5
     click 955 644; shot save-as; xdotool key Escape; sleep 0.5
-    click 1038 644; raw more
+    click 1038 644; raw more; xdotool key Escape; sleep 0.5
+    at 540 270; raw mine-hover; at 612 693; raw combo-hover
 fi
 if want min; then
     scene min 900 600 -- "$H1"; shot min

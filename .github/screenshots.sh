@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Rifà gli screenshot del README: Stiva su un server X virtuale grande quanto la sua finestra (1100×760), con video
-# finti fatti da ffmpeg in /home/user/Videos e l'ffmpeg indicato da STIVA_FFDIR. Niente clic: i file arrivano dalla
-# riga di comando e la codifica parte con Ctrl+Invio. Le immagini finiscono in shots/, da controllare e copiare in docs/.
+# Rifà gli screenshot del README: Stiva su un server X virtuale un po' più grande della sua finestra (1100×760), con
+# video finti fatti da ffmpeg in /home/user/Videos e l'ffmpeg indicato da STIVA_FFDIR. Niente clic: i file arrivano dalla
+# riga di comando e la codifica parte con Ctrl+Invio. Le immagini, ritagliate sulla cornice della finestra, finiscono in
+# shots/, da controllare e copiare in docs/. Servono xdotool, imagemagick e python3-xlib.
 set -euo pipefail
 bin="$PWD/target/release/stiva"
 out="$PWD/shots"
@@ -32,12 +33,23 @@ make_video "Holiday clip 1080p.mp4" 1920x1080 20
 make_video "Interview.mp4" 1280x720 30
 make_video "Concert.mp4" 1920x1080 40
 
-Xvfb :99 -screen 0 1100x760x24 -nolisten tcp &
+# La finestra si apre al centro: con 30 punti in più per lato la sua cornice comincia a 30,30.
+Xvfb :99 -screen 0 1160x820x24 -nolisten tcp -noreset &
 export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
 sleep 2
+# Stiva disegna da sé la cornice solo dove un gestore di finestre dice di saperlo fare: qui non ce n'è uno, e lo si dichiara.
+python3 - <<'PY'
+from Xlib import Xatom, display
 
-# Prima di ogni scatto il puntatore va in un angolo vuoto, così niente resta evidenziato.
-shot() { xdotool mousemove 1090 380; sleep "${2:-1.5}"; import -window root "$out/$1.png"; }
+d = display.Display()
+root = d.screen().root
+root.change_property(d.intern_atom("_NET_SUPPORTED"), Xatom.ATOM, 32, [d.intern_atom("_GTK_FRAME_EXTENTS")])
+root.change_property(d.intern_atom("_NET_SUPPORTING_WM_CHECK"), Xatom.WINDOW, 32, [root.id])
+d.sync()
+PY
+
+# Prima di ogni scatto il puntatore va sulla barra del titolo, dove non evidenzia niente.
+shot() { xdotool mousemove 580 45; sleep "${2:-1.5}"; import -window root -crop 1100x760+30+30 +repage "$out/$1.png"; }
 # $@: i file da aprire.
 open_app() {
     pkill -x stiva && sleep 1 || true

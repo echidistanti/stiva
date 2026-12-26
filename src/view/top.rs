@@ -2,11 +2,11 @@
 
 use super::{Action, TITLE, on};
 use crate::app::{Page, Stiva};
-use crate::controls::{ROW, Tabs, button, choice, chosen, muted, pick, tab, tip};
+use crate::controls::{ROW, Tabs, button, choice, chosen, muted, only_if, pick, tab, tip};
 use crate::settings::OnExists;
 use crate::skin::{CARD, Kind, LINE, PANEL, col, u};
 use crate::strings as s;
-use gpui_kit::component::{Disableable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{BoxShadow, Context, Div, Stateful, Window, div, px};
 
@@ -28,7 +28,9 @@ impl Stiva {
             .border_b_1()
             .border_color(col(LINE))
             .child(
-                button("open", s::OPEN_FILE, Kind::Soft, cx).tooltip(s::TIP_OPEN).disabled(!ready).on_click(on(cx, || Action::OpenPicker)),
+                only_if(ready, button("open", s::OPEN_FILE, Kind::Soft, cx), Kind::Soft)
+                    .tooltip(s::TIP_OPEN)
+                    .on_click(on(cx, || Action::OpenPicker)),
             )
             .child(
                 tip(tab("page-file", s::PAGE_FILE, Tabs::Page, self.page == Page::Editor, 0, 0.0, ready).ml(u(12.0)), s::TIP_PAGE_FILE)

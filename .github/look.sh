@@ -65,9 +65,12 @@ scene() {
     sleep 0.5
     kill -0 "$app" 2>/dev/null || echo "!! $prefix $name: the program is not running"
 }
-raw() { sleep "${2:-0.8}"; import -window root -crop "${W}x${H}+20+20" +repage "$out/$prefix-$1.png"; }
-shot() { xdotool mousemove $((W + 50)) $((H + 50)); raw "$@"; }
-at() { xdotool mousemove $(($1 + 20)) $(($2 + 20)); sleep 0.25; }
+# GPUI moves a window it finds at 0,0 (here the frame and its shadow) two pixels to the right.
+X=20; [ "$prefix" = new ] && X=22
+raw() { sleep "${2:-0.8}"; import -window root -crop "${W}x${H}+$X+20" +repage "$out/$prefix-$1.png"; }
+# The pointer goes through the title bar on its way out: GPUI keeps lit what was under it when it left.
+shot() { xdotool mousemove 500 37; sleep 0.15; xdotool mousemove $((W + 50)) $((H + 50)); raw "$@"; }
+at() { xdotool mousemove $(($1 + X)) $(($2 + 20)); sleep 0.25; }
 click() { at "$1" "$2"; xdotool mousedown 1; sleep 0.08; xdotool mouseup 1; sleep "${3:-0.5}"; }
 wheel() { at "$1" "$2"; for _ in $(seq "$3"); do xdotool click "${4:-5}"; sleep 0.03; done; sleep 0.6; }
 combo() { xdotool keydown ctrl; sleep 0.15; xdotool key "$1"; sleep 0.15; xdotool keyup ctrl; sleep 0.5; }

@@ -5,11 +5,11 @@ use super::source::file_name;
 use super::{Action, on};
 use crate::after::WhenDone;
 use crate::app::Stiva;
-use crate::controls::{amber, button, field, muted, strong};
+use crate::controls::{amber, button, field, muted, only_if, strong};
 use crate::skin::{Kind, LINE, PANEL, T_TITLE, col, u};
 use crate::strings as s;
 use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::component::{Disableable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, BoxShadow, Context, Div, Role, SharedString, Window, div, px};
 
@@ -148,8 +148,7 @@ impl Stiva {
                 let mut body = vec![div().pt(u(14.0)).child(field(&self.parts.preset_name, s::PRESET_NAME_HINT, 380.0)).into_any_element()];
                 body.extend(said.map(|t| div().pt(u(10.0)).child(amber(t)).into_any_element()));
                 let answers = vec![
-                    button("answer-safe", s::PRESET_SAVE, Kind::Primary, cx)
-                        .disabled(error.is_some())
+                    only_if(error.is_none(), button("answer-safe", s::PRESET_SAVE, Kind::Primary, cx), Kind::Primary)
                         .on_click(on(cx, || Action::SaveAs))
                         .into_any_element(),
                     button("answer-cancel", s::CANCEL, Kind::Ghost, cx).on_click(on(cx, || Action::CloseSaveAs)).into_any_element(),

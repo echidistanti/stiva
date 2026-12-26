@@ -4,7 +4,8 @@
 
 use crate::brand::{ACCENT, ACCENT_DIM, ACCENT_DIM_HOVER, ACCENT_FILL, ACCENT_TEXT};
 use crate::skin::{
-    self, CARD, DANGER, EDGE, FIELD, HOVER, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_SMALL, TEXT, WARN, col, stroke, u,
+    self, CARD, DANGER, DANGER_DIM, DANGER_DIM_HOVER, EDGE, FIELD, HOVER, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_SMALL, TEXT,
+    WARN, col, stroke, u,
 };
 use gpui_kit::base::{Button as Press, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::component::{
@@ -20,8 +21,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, BoxShadow, DefiniteLength, Div, ElementId, Entity, PathBuilder, Role, SharedString, Toggled, Window, canvas,
-    div, fill, point, px, relative, size, transparent_black,
+    AnyElement, App, Bounds, BoxShadow, DefiniteLength, Div, ElementId, Entity, PathBuilder, Pixels, Role, SharedString, Toggled, Window,
+    canvas, div, fill, point, px, relative, size, transparent_black,
 };
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -95,8 +96,23 @@ pub fn tip(el: Press, text: &'static str) -> Press {
 
 /// A rounded button. `text_size` lets the main action be bigger.
 pub fn pill(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kind, text_size: f32, cx: &App) -> Button {
-    let button = skin::pill(id, text, kind, text_size, cx).h(u(text_size * PILL));
-    if kind == Kind::Danger { button.border_1().border_color(col(DANGER)) } else { button }
+    let button = skin::pill(id, text, kind, text_size, cx).h(u(text_size * PILL)).cursor_pointer();
+    if kind != Kind::Danger {
+        return button;
+    }
+    // The library draws the edge under the pointer in the colour of the variant.
+    let look = ButtonCustomVariant::new(cx).color(col(DANGER)).foreground(col(DANGER)).hover(col(DANGER_DIM_HOVER)).active(col(DANGER_DIM));
+    button.custom(look).bg(col(DANGER_DIM)).border_1().border_color(col(DANGER))
+}
+
+/// Switches a button off when it has nothing to do. It fades as much as everything else that is off; on its own the
+/// library would leave the fill as strong as before.
+pub fn only_if(enabled: bool, button: Button, kind: Kind) -> Button {
+    if enabled {
+        return button;
+    }
+    let (fill, ink) = if kind == Kind::Primary { (ACCENT_FILL, ON_ACCENT) } else { (FIELD, TEXT) };
+    button.disabled(true).cursor_default().bg(col(fill)).text_color(col(ink)).opacity(0.25)
 }
 
 /// The same for the usual size of text.
@@ -107,6 +123,7 @@ pub fn button(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kin
 /// A button whose panel is open, like Options.
 pub fn chosen(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx)
+        .color(col(ACCENT))
         .foreground(col(ACCENT_TEXT))
         .hover_foreground(col(ACCENT_TEXT))
         .hover(col(ACCENT_DIM_HOVER))
@@ -165,7 +182,7 @@ pub fn tab(
         .px(u(10.0))
         .gap(u(8.0))
         .text_size(u(text_size))
-        .text_color(col(if selected { TEXT } else { MUTED }))
+        .text_color(col(if selected { TEXT } else { MUTED }).opacity(if enabled { 1.0 } else { 0.5 }))
         .when(enabled && !selected, |s| s.hover(|s| s.text_color(col(TEXT))))
         .child(label)
         .children(badge)
@@ -187,7 +204,6 @@ pub fn tab(
 pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selected: bool, modified: bool) -> Press {
     let spoken = format!("{name}, {detail}{}", if modified { ", modified" } else { "" });
     let group: SharedString = format!("preset-{name}").into();
-    let edge = 1.5;
     press(id, Role::RadioButton, spoken, true)
         .aria_selected(selected)
         .group(group.clone())
@@ -196,11 +212,11 @@ pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selecte
         .justify_start()
         .w_full()
         .min_w_0()
-        .px(u(12.0 - edge))
-        .py(u(9.0 - edge))
+        .relative()
+        .h(u(56.0))
+        .px(u(12.0))
+        .pt(u(9.0))
         .rounded(px(10.0))
-        .border(u(edge))
-        .border_color(if selected { col(ACCENT) } else { transparent_black() })
         .bg(col(if selected { ACCENT_DIM } else { FIELD }))
         .hover(move |s| s.bg(col(if selected { ACCENT_DIM_HOVER } else { HOVER })))
         .child(
@@ -232,6 +248,32 @@ pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selecte
                 .when(!selected, |s| s.group_hover(group, |s| s.text_color(col(TEXT))))
                 .child(detail),
         )
+        .when(selected, |s| s.child(edge(10.0, 1.5, ACCENT)))
+}
+
+/// An outline of `width` points along the inside of what it is put in, which has to be `relative`. The border of an
+/// element is rounded down to whole pixels, and would lose the half that makes this one stand out.
+pub fn edge(radius: f32, width: f32, color: u32) -> impl IntoElement {
+    let ring = move |b: Bounds<Pixels>, inset: f32, strength: f32, window: &mut Window| {
+        let r = Bounds::from_corners(b.origin + point(px(inset), px(inset)), b.bottom_right() - point(px(inset), px(inset)));
+        let color = col(color).opacity(strength);
+        window.paint_quad(fill(r, transparent_black()).corner_radii(px(radius - inset)).border_widths(px(1.0)).border_color(color));
+    };
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let whole = width.floor();
+            for n in 0..whole as u32 {
+                ring(b, n as f32, 1.0, window);
+            }
+            if width > whole {
+                ring(b, whole, width - whole, window);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
 }
 
 /// A full-width row that opens and closes part of the window: a triangle, the name and, while it is closed, a grey
@@ -292,6 +334,7 @@ fn triangle(open: bool, long: f32, short: f32, side: f32) -> impl IntoElement {
 pub fn fold(id: &'static str, label: &'static str, text_size: f32, color: u32, open: bool) -> Press {
     press(id, Role::Button, label, true)
         .aria_expanded(open)
+        .cursor_default()
         .self_start()
         .justify_start()
         .h(u(ROW))
@@ -307,6 +350,7 @@ pub fn check(id: impl Into<ElementId>, name: impl Into<SharedString>, label: imp
     let group: SharedString = format!("check-{name}").into();
     press(id, Role::CheckBox, name, enabled)
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .cursor_default()
         .group(group.clone())
         .justify_start()
         .min_w_0()
@@ -335,7 +379,12 @@ pub fn check(id: impl Into<ElementId>, name: impl Into<SharedString>, label: imp
                     )
                 }),
         )
-        .when(!label.is_empty(), |s| s.child(div().min_w_0().text_size(u(T_BODY)).text_color(col(TEXT)).child(label)))
+        .when(!label.is_empty(), |s| s.child(div().min_w_0().text_size(u(T_BODY)).text_color(col(TEXT)).child(whole(&label))))
+}
+
+/// A text that may take two lines, which end only at a space: GPUI would also end one after the bar of "192 kb/s".
+pub fn whole(text: &str) -> SharedString {
+    text.replace('/', "/\u{2060}").into()
 }
 
 /// Size of the small round buttons: the default for a control on a desktop, 28 points.
@@ -397,7 +446,7 @@ pub fn pick(
 ) -> AnyElement {
     let shown: SharedString = shown.into();
     let (choices, on_pick) = (Rc::new(choices), Rc::new(on_pick));
-    let look = ButtonCustomVariant::new(cx).foreground(col(TEXT)).hover(col(HOVER)).active(col(skin::PRESSED));
+    let look = ButtonCustomVariant::new(cx).color(col(MUTED)).foreground(col(TEXT)).hover(col(HOVER)).active(col(skin::PRESSED));
     Button::new(id)
         .accessibility_label(format!("{name}: {shown}"))
         .custom(look)
@@ -410,7 +459,7 @@ pub fn pick(
         .border_1()
         .border_color(col(EDGE))
         .disabled(choices.is_empty())
-        .child(div().flex_1().min_w_0().truncate().text_size(u(T_BODY)).child(shown))
+        .child(div().flex_1().min_w_0().truncate().text_size(u(T_BODY)).line_height(line()).mr(u(-8.0)).child(shown))
         .child(div().flex_shrink_0().size(u(14.0)).text_color(col(TEXT)).child(triangle(true, 4.9, 3.15, 14.0)))
         .dropdown_menu(move |menu, window, _| {
             let zoom = window.rem_size() / px(16.0);
@@ -429,7 +478,7 @@ pub fn menu_line(label: impl Into<SharedString>, on: bool, enabled: bool) -> Pop
     let spoken: SharedString = if on { format!("{label}, selected").into() } else { label.clone() };
     PopupMenuItem::element(move |_, _| {
         h_flex()
-            .w_full()
+            .flex_1()
             .h(u(ROW))
             .px(u(8.0))
             .mx(u(-8.0))
@@ -488,7 +537,6 @@ pub fn slider(state: &Entity<SliderState>, name: &'static str, window: &mut Wind
         .justify_center()
         .w(u(rail))
         .h(u(32.0))
-        .cursor_pointer()
         .child(div().absolute().left_0().top(u(12.0)).w_full().h(u(8.0)).rounded_full().bg(col(FIELD)))
         .child(SliderTrack::new(state).w(u(rail - grip)).h(u(24.0)).child(SliderIndicator::new(state).relative().size_full().child(handle)))
         .into_any_element()

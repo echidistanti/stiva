@@ -30,10 +30,15 @@ def walk(n):
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
 walk(json.load(sys.stdin))'; }
 unset WAYLAND_DISPLAY
-Xvfb :77 -screen 0 1500x1000x24 -nolisten tcp > /dev/null 2>&1 & x=$!
+Xvfb :77 -screen 0 1500x1000x24 -nolisten tcp -noreset > /dev/null 2>&1 & x=$!
 sleep 1.5
 DISPLAY=:77 python3 "$here/look-frame.py"
 export DISPLAY=:77; runs x11 seen_x11; unset DISPLAY
+kill "$x"
+# The same on a desktop that draws the frames itself.
+Xvfb :78 -screen 0 1500x1000x24 -nolisten tcp -noreset > /dev/null 2>&1 & x=$!
+sleep 1.5
+export DISPLAY=:78; runs x11-bare seen_x11; unset DISPLAY
 kill "$x"
 
 export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
