@@ -47,7 +47,8 @@ if want setup; then
     kept="$STIVA_FFDIR"; unset STIVA_FFDIR
     mkdir -p /tmp/nopath; ln -sf "$(command -v fc-match)" /tmp/nopath/fc-match
     ENVV="PATH=/tmp/nopath" scene setup-none 1100 760; shot setup-none
-    ENVV="PATH=$kept:/tmp/nopath" scene setup-found 1100 760; shot setup-found
+    mkdir -p /tmp/ffpath; ln -sf "$kept/ffmpeg" "$kept/ffprobe" /tmp/ffpath/
+    ENVV="PATH=/tmp/ffpath:/tmp/nopath" scene setup-found 1100 760; shot setup-found
     export STIVA_FFDIR="$kept"
 fi
 if want ask; then

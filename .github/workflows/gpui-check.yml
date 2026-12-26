@@ -21,21 +21,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Get ffmpeg and the last release
+      - name: Get the last release
         run: |
-          base=https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest
-          name=$(curl -fsSL --retry 3 "$base/checksums.sha256" | awk '{print $2}' | grep -E '^ffmpeg-n[0-9]+\.[0-9]+-latest-linux64-gpl-[0-9]+\.[0-9]+\.tar\.xz$' | sort -V | tail -1)
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          curl -fsSL --retry 3 "$base/$name" | tar -xJ -C "$RUNNER_TEMP/ffmpeg" --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
-          echo "STIVA_FFDIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
           gh release download v0.5.0 --pattern '*.AppImage' --output "$RUNNER_TEMP/old.AppImage"
           chmod +x "$RUNNER_TEMP/old.AppImage" && cd "$RUNNER_TEMP" && ./old.AppImage --appimage-extract > /dev/null
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 xvfb xdotool imagemagick \
-            fonts-noto-core python3-xlib
+          sudo apt-get install -y ffmpeg libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 xvfb xdotool \
+            imagemagick fonts-noto-core python3-xlib
           sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          echo "STIVA_FFDIR=/usr/bin" >> "$GITHUB_ENV"
       - run: bash .github/look.sh "$RUNNER_TEMP/squashfs-root/usr/bin/stiva" old
       - uses: actions/upload-artifact@v4
         if: always()
