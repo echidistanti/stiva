@@ -28,7 +28,7 @@ I wanted a converter that stays close to ffmpeg without making me write command 
 - **Presets.** Eleven built in, shown as cards grouped by purpose (web and mobile, storage, other formats, audio only), your own saved as small JSON files you can export and import. *Customize* opens the full ffmpeg settings under them.
 - **Queue.** Add files and leave. Pause, stop, run again, give every waiting file another preset in one step. It survives closing the program.
 - **When done.** Do nothing, open the folder, close Stiva, sleep or shut down.
-- **System integration.** A notification at the end on every system, dropping files onto the window (on Linux not in a native Wayland window, see [Troubleshooting](#troubleshooting)) and pasting paths copied in a file manager with `Ctrl+V`. On Windows also progress on the taskbar button and a per-user installer; on Linux an AppImage; on macOS an app in a zip, with the system's own window frame.
+- **System integration.** A notification at the end on every system, dropping files onto the window (on Linux both on Wayland and on X11) and pasting paths copied in a file manager with `Ctrl+V`. On Windows also progress on the taskbar button and a per-user installer; on Linux an AppImage; on macOS an app in a zip, with the system's own window frame.
 
 <table>
 <tr>
@@ -52,15 +52,15 @@ Download from the [latest release](https://github.com/echidistanti/stiva/release
 
 **Requirements:** a 64-bit system and a window of 900 × 600 or larger; a few hundred MB for a downloaded ffmpeg. Hardware encoding needs a card and driver that support it.
 
-- *Windows 11.* Windows 10 may work; I have not checked.
-- *macOS 11 or newer, Apple Silicon.* Intel Macs are not supported.
-- *Linux, x86-64.* A distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), X11 or Wayland, OpenGL 3.3 (Mesa is fine), and `xdg-desktop-portal` for the file dialogs, which every mainstream desktop has. AppImages need FUSE 2 (`libfuse2`; on Ubuntu 24.04 `libfuse2t64`), or start it with `--appimage-extract-and-run`.
+- *Windows 11.* Windows 10 may work; I have not checked. The window is drawn with Direct3D 11.
+- *macOS 12 or newer, Apple Silicon.* Intel Macs are not supported. The window is drawn with Metal.
+- *Linux, x86-64.* A distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), X11 or Wayland, a driver for Vulkan or, failing that, OpenGL (Mesa is fine for both), and `xdg-desktop-portal` for the file dialogs, which every mainstream desktop has. The program also needs `libxcb`, `libxkbcommon` and `libxkbcommon-x11` (`libxkbcommon-x11-0` on Debian and Ubuntu) to start, on Wayland too; most desktops have them already. AppImages need FUSE 2 (`libfuse2`; on Ubuntu 24.04 `libfuse2t64`), or start it with `--appimage-extract-and-run`.
 
 Stiva is not code signed. See [Troubleshooting](#troubleshooting) if Windows, macOS or your antivirus complains.
 
 ## Using it
 
-1. Open one or more files: *Open files*, `Ctrl+O`, paths copied in your file manager and pasted with `Ctrl+V`, drag and drop (not in a native Wayland window), or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
+1. Open one or more files: *Open files*, `Ctrl+O`, paths copied in your file manager and pasted with `Ctrl+V`, drag and drop, or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
 2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
 4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*. The *File* and *Queue* tabs at the top switch between the file you are setting up and the queue.
@@ -106,11 +106,13 @@ No accounts, no telemetry, no update check. The only network request is the ffmp
 
 ## What I have tested
 
+**The window is new after 0.5.0.** It moved from one library (egui) to another (GPUI), with the same layout and the same functions; what does the work (ffmpeg, the queue, the presets, the settings) did not change. So far only automatic runs have used the new window: CI builds it for the three systems and starts it on Linux and macOS, and on Linux it was photographed screen by screen beside the old one, and given two videos dragged from another window in a real Wayland session (sway, without a monitor). Nobody has used it yet on a real desktop, and on Windows it has only been built. What follows was tried with the window of 0.5.0 and earlier.
+
 I use Stiva on my own Windows 11 computer (AMD Ryzen, Radeon graphics) and have tried there: the first start and ffmpeg download, presets, the queue, pause and stop, 8-bit and 10-bit with x264, x265, SVT-AV1 and VP9, filters, bitrate, target size, two passes, subtitles, the notification, taskbar progress, every *When done* choice, the installer, and the **AMD AMF** encoders.
 
 **Hardware encoders tried:** AMD AMF on Windows, and VA-API on Linux with one AMD integrated GPU (Radeon 780M). There AV1 and HEVC (MKV, and MP4 without the `hvc1` tag) give a sound picture; HEVC with the tag gave garbage, which 0.2.1 avoids. **Not tried: NVIDIA NVENC, Intel QSV, VA-API on Intel graphics.** Stiva offers them only when ffmpeg can start them, but I have not looked at a file they made. Reports from such machines are the most useful thing you can send me.
 
-**Linux is new.** I build and test it in a headless Linux session: the automated tests (CI runs them with the same ffmpeg build Stiva downloads), the window under a virtual display, the AppImage (CI starts it too), unpacking the real ffmpeg build and checking it against its published checksum, and the notification and *Show in folder* calls against a stand-in D-Bus. I have since run the AppImage on one real desktop, Fedora with COSMIC on an AMD integrated GPU: it starts, downloads ffmpeg from inside the program and encodes with VA-API (see the hardware list above for what came out right). *Sleep* and *Shut down* on Linux, other desktops and distributions, and every other GPU are untried. Dropping a file from a file manager works only through XWayland (`STIVA_X11=1`, see [Troubleshooting](#troubleshooting)); on COSMIC that window flashed now and then, so native Wayland is the default and the drop does not work there.
+**Linux is new.** I build and test it in a headless Linux session: the automated tests (CI runs them with the same ffmpeg build Stiva downloads), the window under a virtual display, the AppImage (CI starts it too), unpacking the real ffmpeg build and checking it against its published checksum, and the notification and *Show in folder* calls against a stand-in D-Bus. I have since run the AppImage on one real desktop, Fedora with COSMIC on an AMD integrated GPU: it starts, downloads ffmpeg from inside the program and encodes with VA-API (see the hardware list above for what came out right). *Sleep* and *Shut down* on Linux, other desktops and distributions, and every other GPU are untried.
 
 **macOS is the newest.** CI builds the app on Apple Silicon, runs the automated tests there with the same ffmpeg build Stiva downloads, and starts the app. I have run it on one Mac with Apple Silicon, and it works.
 
@@ -122,25 +124,27 @@ More than a hundred automated tests run on Linux, including real ffmpeg encodes 
 - **macOS says Stiva cannot be opened, or that Apple could not verify it.** Stiva has no Apple developer signature. Open *System Settings → Privacy & Security*, find the line about Stiva near the bottom and press *Open Anyway*, then confirm. If macOS says the app is damaged instead, the zip was unpacked by something that dropped its signature: unpack it with the Finder, or run `xattr -dr com.apple.quarantine /Applications/Stiva.app`.
 - **ffmpeg will not download.** Check proxy or antivirus and retry, or point Stiva to your own ffmpeg folder (it needs `ffmpeg` and `ffprobe`, with `.exe` on Windows).
 - **A hardware encoder is missing.** See [Hardware encoders](#hardware-encoders): what each needs, and the usual causes (Fedora's codecs, a missing `libva`, no access to the graphics device, a chip without AV1).
-- **Dropping a file on the window does nothing (Linux).** On Wayland the window library does not pass dropped files on; only X11 does. Use *Open file*, which always works, or copy the files in your file manager and press `Ctrl+V` in Stiva. To get the drop back, start Stiva with `STIVA_X11=1`: on a desktop that has XWayland (COSMIC, GNOME, KDE) it then opens through X11. On COSMIC that window flashes now and then and can look soft on a scaled screen, which is why native Wayland is the default.
-- **The AppImage does not start (Linux).** Most often FUSE 2 is missing: install `libfuse2` (`libfuse2t64` on Ubuntu 24.04), or run it as `./stiva-<version>-linux-x86_64.AppImage --appimage-extract-and-run`. If a file dialog never opens, your desktop has no `xdg-desktop-portal`; install the one for it.
+- **The AppImage does not start (Linux).** Most often FUSE 2 is missing: install `libfuse2` (`libfuse2t64` on Ubuntu 24.04), or run it as `./stiva-<version>-linux-x86_64.AppImage --appimage-extract-and-run`. If the terminal says that `libxkbcommon-x11.so.0` is missing, install `libxkbcommon-x11` (`libxkbcommon-x11-0` on Debian and Ubuntu). If a file dialog never opens, your desktop has no `xdg-desktop-portal`; install the one for it.
 - **The system's ffmpeg lacks an encoder (Linux).** Distributions sometimes build ffmpeg without x264, x265 or SVT-AV1. *Options → ffmpeg → Download ffmpeg* fetches the full build.
 - **An encode failed.** The job's *Log* panel starts with the exact ffmpeg command and ends with what ffmpeg objected to. *Run again* retries it.
 
 ## Building from source
 
-Rust 1.85 or newer.
+A recent stable Rust; the releases use the newest. On Windows also the Windows SDK, whose `fxc.exe` compiles the shaders of the window, so the exe has to be built on Windows. On macOS the Metal tools of Xcode, for the same reason.
 
 ```sh
 cargo run                                              # debug build, Windows or Linux
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
-cargo build --release --target x86_64-pc-windows-gnu   # a Windows exe from Linux (mingw-w64)
 packaging/linux/build-appimage.sh 0.5.0                # on Linux, after cargo build --release: dist/stiva-0.5.0-linux-x86_64.AppImage
 packaging/macos/build-app.sh 0.5.0                     # on macOS, after cargo build --release: dist/stiva-0.5.0-macos-arm64.zip
 ```
 
-Without ffmpeg, the tests that encode skip themselves. On Linux no extra packages are needed to build: the window, graphics and D-Bus libraries are loaded when the program starts.
+Without ffmpeg, the tests that encode skip themselves. On Linux the window needs a few development packages to build; on Debian and Ubuntu:
+
+```sh
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+```
 
 **Releases are built by GitHub.** Publishing a release with a new tag starts `release.yml`, which builds `stiva.exe` on a Windows runner and attaches the `.7z`, builds the AppImage on Ubuntu 22.04 and attaches it with its `.zsync` file, builds the Mac app on an Apple Silicon runner and attaches its zip, then `installer.yml` builds the setup with [Inno Setup](https://jrsoftware.org/isinfo.php) and attaches it. `ci.yml` builds all three on every push, runs the tests and checks the formatting; its artifacts are the exe, the AppImage and the zipped Mac app, kept for a week. `screenshots.yml` (*Actions → Screenshots → Run workflow*) starts Stiva on a virtual display with made-up videos, drives it with `xdotool` through `.github/screenshots.sh`, and keeps the images for a week, ready to copy into `docs/`.
 
@@ -148,7 +152,9 @@ Without ffmpeg, the tests that encode skip themselves. On Linux no extra package
 
 | Path | Contents |
 | --- | --- |
-| `src/app.rs`, `view.rs`, `ui.rs` | state and queue runner, screens, widgets and colours (egui) |
+| `src/app.rs` | state and queue runner |
+| `src/view/` | the window (GPUI), one file for each region: top bar, source, settings, queue, bottom bars, questions, first start |
+| `src/controls.rs`, `skin.rs`, `brand.rs` | the controls with Stiva's measures; the colours and shapes shared with my other apps; the accent and the mark |
 | `src/encode.rs`, `model.rs`, `filters.rs` | the ffmpeg command line, the settings it comes from, the filter chain |
 | `src/caps.rs`, `probe.rs` | which encoders really start; reading files with ffprobe |
 | `src/presets.rs`, `queue.rs`, `settings.rs` | presets, queue and settings, as JSON |
@@ -165,13 +171,14 @@ Bug reports are welcome. Please include the Stiva version, your system (Windows 
 - Not code signed.
 - English interface only (the installer also speaks Italian).
 - Queue rows cannot be selected, so there is no `Delete` key; each row has its own remove button.
-- Linux: VA-API has no speed setting (drivers do not agree on one), no progress on the taskbar or dock, and the window is drawn by Stiva (title bar included), not by the desktop. On a Wayland desktop dropping files onto the window does not work (the window library hands them over only through X11); `STIVA_X11=1` opens through XWayland to get it back, at the price of an occasional flash on COSMIC.
+- Linux: VA-API has no speed setting (drivers do not agree on one), no progress on the taskbar or dock, and the window is drawn by Stiva (title bar included), not by the desktop.
+- Text size: after a change the window grows if it has to, but how small it can be made follows the new size only from the next start.
 - macOS: Apple Silicon only; notifications show under the name of Script Editor (only an app with a developer signature can post under its own); no progress on the Dock icon; no update notice.
 - Windows 11 and Fedora with COSMIC are the only systems I have tried, with AMD graphics only.
 
 ## Credits
 
-[ffmpeg](https://ffmpeg.org) does all the encoding; it is downloaded, not bundled, and has its own licence (GPL v3 for the full builds used, from gyan.dev, [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) and [Martin Riedl](https://ffmpeg.martin-riedl.de)). Built with [egui](https://github.com/emilk/egui), [rfd](https://github.com/PolyMeilex/rfd), [ureq](https://github.com/algesten/ureq), [serde](https://serde.rs), [sevenz-rust2](https://github.com/hasenbanck/sevenz-rust2), [zbus](https://github.com/z-galaxy/zbus), [windows-rs](https://github.com/microsoft/windows-rs), [Inno Setup](https://jrsoftware.org/isinfo.php) and [appimagetool](https://github.com/AppImage/appimagetool). The layout is inspired by VidCoder; no code from it is used.
+[ffmpeg](https://ffmpeg.org) does all the encoding; it is downloaded, not bundled, and has its own licence (GPL v3 for the full builds used, from gyan.dev, [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) and [Martin Riedl](https://ffmpeg.martin-riedl.de)). The window is built with [GPUI](https://gpui.rs), [GPUI Component](https://github.com/longbridge/gpui-kit) (both Apache 2.0) and icons from [Lucide](https://lucide.dev) (ISC). Built also with [rfd](https://github.com/PolyMeilex/rfd), [ureq](https://github.com/algesten/ureq), [serde](https://serde.rs), [sevenz-rust2](https://github.com/hasenbanck/sevenz-rust2), [zbus](https://github.com/z-galaxy/zbus), [windows-rs](https://github.com/microsoft/windows-rs), [Inno Setup](https://jrsoftware.org/isinfo.php) and [appimagetool](https://github.com/AppImage/appimagetool). The layout is inspired by VidCoder; no code from it is used.
 
 ## Licence
 

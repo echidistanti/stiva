@@ -33,7 +33,7 @@ fn main() {
         gpui_kit::init(cx);
         skin::apply(app::zoom_of(&set), cx);
         skin::use_system_font(cx);
-        controls::measure(cx);
+        controls::prepare(cx);
         view::bind_keys(cx);
         let window = gpui_kit::open_window(app::window_options(&set, cx), cx, move |window, cx| {
             let stiva = cx.new(|cx| app::Stiva::new(set, open, window, cx));

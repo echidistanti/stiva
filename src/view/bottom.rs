@@ -6,7 +6,7 @@ use super::{Action, COPIED_FOR, Folded, Frame, on};
 use crate::after::WhenDone;
 use crate::app::{Last, Page, Report, Run, Src, Stiva};
 use crate::brand::ACCENT;
-use crate::controls::{ROW, button, card, check, choice, close, fold, level, muted, only_if, pick, pill, say, strong};
+use crate::controls::{ROW, button, card, check, choice, close, fold, folded, level, muted, only_if, pick, pill, say, strong};
 use crate::probe::{human_change, human_duration, human_size};
 use crate::skin::{CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u};
 use crate::strings as s;
@@ -16,7 +16,7 @@ use gpui_kit::{ClipboardItem, Context, Div, ScrollStrategy, Window, div, uniform
 use std::time::Instant;
 
 /// Height of a line of the log.
-const LOG_ROW: f32 = 16.0;
+const LOG_ROW: f32 = 14.0;
 
 /// One of the bars: the whole width, its own background and a line along its top.
 fn bar_box(color: u32, margin: f32) -> Div {
@@ -227,12 +227,12 @@ impl Stiva {
         .size_full()
         .track_scroll(&self.parts.log);
         Some(
-            v_flex().child(head).child(
-                v_flex().pl(u(18.0)).items_start().child(copy).child(
+            v_flex().child(head).child(folded(
+                v_flex().items_start().child(copy).child(
                     div()
                         .relative()
                         .w_full()
-                        .h(u((lines as f32 * LOG_ROW).min(most)))
+                        .h(u((lines as f32 * 16.0).min(most)))
                         .overflow_hidden()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_size(u(T_SMALL))
@@ -241,7 +241,7 @@ impl Stiva {
                         .child(list)
                         .vertical_scrollbar(&self.parts.log),
                 ),
-            ),
+            )),
         )
     }
 

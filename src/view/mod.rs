@@ -26,8 +26,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClickEvent, Context, Entity, ExternalPaths, FocusHandle, KeyBinding, KeyDownEvent, Pixels, ScrollHandle, Subscription, Task,
-    UniformListScrollHandle, Window, actions, div, linear_color_stop, linear_gradient, point, px,
+    App, ClickEvent, Context, Entity, EntityId, ExternalPaths, FocusHandle, KeyBinding, KeyDownEvent, Pixels, ScrollHandle, Subscription,
+    Task, UniformListScrollHandle, Window, actions, div, linear_color_stop, linear_gradient, point, px,
 };
 use number::Num;
 use std::cell::Cell;
@@ -171,6 +171,8 @@ pub struct Parts {
     /// The field that stands in for a number while it is typed, and which number that is.
     pub typing: Entity<InputState>,
     pub number: Option<Num>,
+    /// The field that had the keyboard when the window was drawn last.
+    lit: Option<EntityId>,
     /// The number being dragged, its value and the place of the pointer when that began.
     drag: Option<(Num, f64, Pixels)>,
     pub quality: Entity<SliderState>,
@@ -272,6 +274,7 @@ impl Parts {
             preset_name,
             typing,
             number: None,
+            lit: None,
             drag: None,
             quality,
             grain,
@@ -291,12 +294,17 @@ impl Parts {
         }
     }
 
-    /// A text field has the keyboard.
-    fn typing_now(&self, window: &Window, cx: &App) -> bool {
+    /// The text field that has the keyboard.
+    fn typing_in(&self, window: &Window, cx: &App) -> Option<EntityId> {
         use gpui_kit::Focusable as _;
         [&self.start, &self.end, &self.extra, &self.filter, &self.preset_name, &self.typing]
             .into_iter()
-            .any(|f| f.read(cx).focus_handle(cx).is_focused(window))
+            .find(|f| f.read(cx).focus_handle(cx).is_focused(window))
+            .map(|f| f.entity_id())
+    }
+
+    fn field(&self, state: &Entity<InputState>, name: &'static str, width: f32) -> gpui_kit::Div {
+        controls::field(state, name, width, self.lit == Some(state.entity_id()))
     }
 }
 
@@ -569,7 +577,7 @@ impl Stiva {
             }
         } else if self.show_options && self.shortcuts_on() {
             self.act(Action::ToggleOptions, window, cx);
-        } else if self.parts.typing_now(window, cx) {
+        } else if self.parts.typing_in(window, cx).is_some() {
             self.parts.focus.clone().focus(window, cx);
         }
     }
@@ -687,6 +695,7 @@ impl Render for Stiva {
         cx.defer_in(window, |app, window, cx| app.sync_fields(window, cx));
         self.parts.files_over &= cx.has_active_drag();
         self.focus_question(window, cx);
+        self.parts.lit = self.parts.typing_in(window, cx);
         let frame = Frame::of(window, self.zoom());
         let ready = self.tools().is_some();
 

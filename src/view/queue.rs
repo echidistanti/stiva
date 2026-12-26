@@ -77,7 +77,7 @@ impl Stiva {
                         r.child(change.dropdown_menu(move |menu, _, _| {
                             presets.iter().fold(menu, |menu, name| {
                                 let (app, name) = (app.clone(), name.clone());
-                                menu.item(menu_line(name.clone(), false, true).on_click(move |_, window, cx| {
+                                menu.item(menu_line(name.clone()).on_click(move |_, window, cx| {
                                     let _ = app.update(cx, |app, cx| app.act(Action::ChangeQueuePreset(name.clone()), window, cx));
                                 }))
                             })

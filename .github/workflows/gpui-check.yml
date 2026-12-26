@@ -67,6 +67,39 @@ jobs:
           path: shots/
           retention-days: 14
 
+  # The full CI only builds for Windows: here the tests run there too, and the window opens and is photographed.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - name: Start it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory shots -Force | Out-Null
+          $app = Start-Process target\debug\stiva.exe -PassThru -RedirectStandardError shots\windows.txt
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shots\windows.png")
+          if ($app.HasExited) { throw "stiva ended with code $($app.ExitCode)" }
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(10000)) { $app.Kill(); throw "the window did not close" }
+          Get-ChildItem -Recurse "$env:LOCALAPPDATA\Stiva" -Filter settings.json | Get-Content
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: shots/
+          retention-days: 14
+
   # The window as it is in the last release, photographed in the same screens as the new one.
   old:
     if: contains(github.event.head_commit.message, 'reference pictures')

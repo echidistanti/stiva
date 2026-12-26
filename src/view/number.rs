@@ -1,7 +1,7 @@
 //! The numbers of the settings, as boxes that are dragged to the side to change them, or clicked to type.
 
 use crate::app::Stiva;
-use crate::controls::{field, press};
+use crate::controls::press;
 use crate::filters::{Crop, MAX_MARGIN};
 use crate::model::EncodeSettings;
 use crate::skin::{EDGE, FIELD, HOVER, MUTED, T_BODY, TEXT, col, u};
@@ -176,7 +176,7 @@ impl Stiva {
         if self.parts.number == Some(num) {
             // Room for what is there and two more figures.
             let width = (num.plain(enc).chars().count() as f32 + 2.0) * 8.5 + 22.0;
-            return field(&self.parts.typing, num.name(), width).into_any_element();
+            return self.parts.field(&self.parts.typing, num.name(), width).into_any_element();
         }
         press(format!("number-{num:?}"), Role::SpinButton, num.name(), true)
             .aria_value(shown.clone())

@@ -5,7 +5,7 @@ use super::source::file_name;
 use super::{Action, on};
 use crate::after::WhenDone;
 use crate::app::Stiva;
-use crate::controls::{amber, button, field, muted, only_if, strong};
+use crate::controls::{amber, button, muted, only_if, strong};
 use crate::skin::{Kind, LINE, PANEL, T_TITLE, col, u};
 use crate::strings as s;
 use gpui_kit::base::FocusTrapElement as _;
@@ -145,7 +145,8 @@ impl Stiva {
                 let error = self.preset_error(name);
                 let replaces = self.user_presets.iter().any(|p| p.name.eq_ignore_ascii_case(name.trim()));
                 let said = error.clone().or(replaces.then(|| s::PRESET_REPLACES.to_string()));
-                let mut body = vec![div().pt(u(14.0)).child(field(&self.parts.preset_name, s::PRESET_NAME_HINT, 380.0)).into_any_element()];
+                let mut body =
+                    vec![div().pt(u(14.0)).child(self.parts.field(&self.parts.preset_name, s::PRESET_NAME_HINT, 380.0)).into_any_element()];
                 body.extend(said.map(|t| div().pt(u(10.0)).child(amber(t)).into_any_element()));
                 let answers = vec![
                     only_if(error.is_none(), button("answer-safe", s::PRESET_SAVE, Kind::Primary, cx), Kind::Primary)

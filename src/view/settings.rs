@@ -4,7 +4,7 @@ use super::number::Num;
 use super::{Action, on, picked};
 use crate::app::{self, Src, Stiva, Tab};
 use crate::controls::{
-    Choice, ROW, Tabs, amber, button, card, check, choice, disclosure, field, level, menu_line, muted, pick, preset_card, slider, tab,
+    Choice, ROW, Tabs, amber, button, card, check, choice, disclosure, level, menu_line, muted, pick, preset_card, slider, tab,
 };
 use crate::encode::Job;
 use crate::filters::{Crop, Deinterlace, Filters, Margins, Rotate, Strength};
@@ -16,7 +16,7 @@ use crate::skin::{Kind, LINE, col, u};
 use crate::strings as s;
 use gpui_kit::component::{h_flex, menu::DropdownMenu as _, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Div, Window, canvas, div};
+use gpui_kit::{Anchor, AnyElement, Context, Div, Window, canvas, div};
 
 /// The narrowest a preset card is made before the grid takes one column fewer.
 const PRESET_CARD_MIN: f32 = 170.0;
@@ -97,7 +97,7 @@ impl Stiva {
         let tabs = [(Tab::Output, s::TAB_OUTPUT), (Tab::Video, s::TAB_VIDEO), (Tab::Audio, s::TAB_AUDIO), (Tab::Filters, s::TAB_FILTERS)];
         let app = cx.weak_entity();
         // At the right, as they are read: Save (for your own preset, once changed), Save as, then the menu.
-        let more = button("preset-more", s::PRESET_MORE, Kind::Soft, cx).dropdown_menu(move |menu, _, _| {
+        let more = button("preset-more", s::PRESET_MORE, Kind::Soft, cx).dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             let mut lines =
                 vec![(s::PRESET_EXPORT, (|| Action::ExportPreset) as fn() -> Action), (s::PRESET_IMPORT, || Action::ImportPreset)];
             if own {
@@ -105,7 +105,7 @@ impl Stiva {
             }
             lines.into_iter().fold(menu, |menu, (label, make)| {
                 let app = app.clone();
-                menu.item(menu_line(label, false, true).on_click(move |_, window, cx| {
+                menu.item(menu_line(label).on_click(move |_, window, cx| {
                     let _ = app.update(cx, |app, cx| app.act(make(), window, cx));
                 }))
             })
@@ -295,7 +295,7 @@ impl Stiva {
             .child(row(
                 s::EXTRA_VIDEO,
                 gap,
-                stack().child(field(&self.parts.extra, s::EXTRA_VIDEO, 300.0)).child(muted(s::EXTRA_VIDEO_HINT)),
+                stack().child(self.parts.field(&self.parts.extra, s::EXTRA_VIDEO, 300.0)).child(muted(s::EXTRA_VIDEO_HINT)),
             ))
             .when(enc.video_codec.is_hardware(), |list| {
                 list.child(div().pt(u(4.0)).child(muted(s::HARDWARE_NOTE)))
@@ -444,7 +444,7 @@ impl Stiva {
             .child(row(
                 s::FILTER_CUSTOM,
                 gap,
-                stack().child(field(&self.parts.filter, s::FILTER_CUSTOM, 330.0)).child(muted(s::FILTER_CUSTOM_HINT)),
+                stack().child(self.parts.field(&self.parts.filter, s::FILTER_CUSTOM, 330.0)).child(muted(s::FILTER_CUSTOM_HINT)),
             ))
             .child(div().pt(u(4.0)).child(muted(s::FILTER_ORDER_NOTE)))
     }

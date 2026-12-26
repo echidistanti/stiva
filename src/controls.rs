@@ -9,12 +9,13 @@ use crate::skin::{
 };
 use gpui_kit::base::{Button as Press, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::component::{
-    Disableable as _,
+    Disableable as _, Theme,
     button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _},
     h_flex,
     input::{Copy, Cut, Input, InputState, Paste},
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
+    scroll::ScrollbarMode,
     slider::SliderState,
     tooltip::Tooltip,
     v_flex,
@@ -34,9 +35,10 @@ const PILL: f32 = 2.362;
 
 static LINE_HEIGHT: OnceLock<DefiniteLength> = OnceLock::new();
 
-/// Measures the interface font once, before the window opens.
-pub fn measure(cx: &App) {
+/// Once, before the window opens: measures the interface font, and has the scroll bars show only under the pointer.
+pub fn prepare(cx: &mut App) {
     let _ = LINE_HEIGHT.set(skin::line_height(cx));
+    Theme::update(cx, |t| t.scrollbar_mode = ScrollbarMode::Hover);
 }
 
 /// The height of a line of text, as a share of its size.
@@ -203,10 +205,8 @@ pub fn tab(
 /// A preset to pick: its name, one line on what it makes, and a mark when it is the chosen one and was changed.
 pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selected: bool, modified: bool) -> Press {
     let spoken = format!("{name}, {detail}{}", if modified { ", modified" } else { "" });
-    let group: SharedString = format!("preset-{name}").into();
     press(id, Role::RadioButton, spoken, true)
         .aria_selected(selected)
-        .group(group.clone())
         .flex_col()
         .items_stretch()
         .justify_start()
@@ -218,7 +218,9 @@ pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selecte
         .pt(u(9.0))
         .rounded(px(10.0))
         .bg(col(if selected { ACCENT_DIM } else { FIELD }))
-        .hover(move |s| s.bg(col(if selected { ACCENT_DIM_HOVER } else { HOVER })))
+        // On the hovered fill the grey of the second line would fall under the contrast text needs.
+        .text_color(col(MUTED))
+        .hover(move |s| if selected { s.bg(col(ACCENT_DIM_HOVER)) } else { s.bg(col(HOVER)).text_color(col(TEXT)) })
         .child(
             h_flex()
                 .items_start()
@@ -238,16 +240,7 @@ pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selecte
                     )
                 }),
         )
-        .child(
-            div()
-                .mt(u(2.0))
-                .truncate()
-                .text_size(u(T_SMALL))
-                .text_color(col(MUTED))
-                // On the hovered fill the grey would fall under the contrast text needs.
-                .when(!selected, |s| s.group_hover(group, |s| s.text_color(col(TEXT))))
-                .child(detail),
-        )
+        .child(div().mt(u(2.0)).truncate().text_size(u(T_SMALL)).child(detail))
         .when(selected, |s| s.child(edge(10.0, 1.5, ACCENT)))
 }
 
@@ -330,7 +323,7 @@ fn triangle(open: bool, long: f32, short: f32, side: f32) -> impl IntoElement {
     .size_full()
 }
 
-/// The line that folds a part of a card away: a small triangle and a name. What it holds goes under it, 18 points in.
+/// The line that folds a part of a card away: a small triangle and a name. What it holds goes in `folded`.
 pub fn fold(id: &'static str, label: &'static str, text_size: f32, color: u32, open: bool) -> Press {
     press(id, Role::Button, label, true)
         .aria_expanded(open)
@@ -342,6 +335,12 @@ pub fn fold(id: &'static str, label: &'static str, text_size: f32, color: u32, o
         .text_color(col(color))
         .child(div().size(u(18.0)).text_color(col(TEXT)).child(triangle(open, 3.0, 3.0, 18.0)))
         .child(label)
+}
+
+/// What a fold holds, under its line and a little to the right of it, with a rule along its side.
+pub fn folded(body: impl IntoElement) -> Div {
+    let rule = div().absolute().left(u(8.5)).top_0().bottom_0().w(px(1.0)).bg(col(LINE));
+    div().relative().w_full().pl(u(18.0)).child(rule).child(body)
 }
 
 /// A checkbox with its label after it. `name` is what a screen reader says, for the one that has no label.
@@ -463,41 +462,56 @@ pub fn pick(
         .child(div().flex_shrink_0().size(u(14.0)).text_color(col(TEXT)).child(triangle(true, 4.9, 3.15, 14.0)))
         .dropdown_menu(move |menu, window, _| {
             let zoom = window.rem_size() / px(16.0);
-            let menu = menu.min_w(px(width * zoom)).max_h(px(320.0 * zoom)).scrollable(true).accessibility_label(name);
+            let menu = menu.min_w(px(width * zoom)).max_h(px(211.0 * zoom)).scrollable(true).accessibility_label(name);
             choices.iter().enumerate().fold(menu, |menu, (n, c)| {
                 let act = on_pick.clone();
-                menu.item(menu_line(c.label.clone(), c.on, c.enabled).on_click(move |_, window, cx| act(n, window, cx)))
+                menu.item(list_line(c.label.clone(), c.on, c.enabled).on_click(move |_, window, cx| act(n, window, cx)))
             })
         })
         .into_any_element()
 }
 
-/// One line of a menu, highlighted while it is the choice in use.
-pub fn menu_line(label: impl Into<SharedString>, on: bool, enabled: bool) -> PopupMenuItem {
-    let label: SharedString = label.into();
+/// One line of a list to choose from, highlighted while it is the choice in use.
+fn list_line(label: SharedString, on: bool, enabled: bool) -> PopupMenuItem {
     let spoken: SharedString = if on { format!("{label}, selected").into() } else { label.clone() };
     PopupMenuItem::element(move |_, _| {
-        h_flex()
-            .flex_1()
-            .h(u(ROW))
-            .px(u(8.0))
-            .mx(u(-8.0))
-            .rounded(px(9.0))
-            .line_height(line())
-            .text_size(u(T_BODY))
-            .text_color(col(if on { ACCENT_TEXT } else { TEXT }))
-            .when(on, |s| s.bg(col(ACCENT_DIM)))
-            .when(!enabled, |s| s.opacity(0.5))
-            .child(label.clone())
+        h_flex().flex_1().h(u(36.0)).mx(u(-6.0)).child(
+            h_flex()
+                .flex_1()
+                .h(u(32.0))
+                .px(u(10.7))
+                .rounded(px(9.0))
+                .border_1()
+                .border_color(if on { col(EDGE) } else { transparent_black() })
+                .line_height(line())
+                .text_size(u(T_BODY))
+                .text_color(col(if on { ACCENT_TEXT } else { TEXT }))
+                .when(on, |s| s.bg(col(ACCENT_DIM)))
+                .when(!enabled, |s| s.opacity(0.5))
+                .child(label.clone()),
+        )
     })
     .accessibility_label(spoken)
     .disabled(!enabled)
 }
 
-/// A field for one line of text, `width` points wide, with Cut, Copy and Paste on the right button.
-pub fn field(state: &Entity<InputState>, name: impl Into<SharedString>, width: f32) -> Div {
+/// One line of the menu under a button.
+pub fn menu_line(label: impl Into<SharedString>) -> PopupMenuItem {
+    let label: SharedString = label.into();
+    let spoken = label.clone();
+    PopupMenuItem::element(move |_, _| {
+        h_flex().flex_1().h(u(34.0)).mx(u(-4.3)).line_height(line()).text_size(u(T_BODY)).text_color(col(TEXT)).child(label.clone())
+    })
+    .accessibility_label(spoken)
+}
+
+/// A field for one line of text, `width` points wide, with Cut, Copy and Paste on the right button. `lit` while it has
+/// the keyboard.
+pub fn field(state: &Entity<InputState>, name: impl Into<SharedString>, width: f32, lit: bool) -> Div {
     let input = Input::new(state)
         .aria_label(name)
+        .focus_bordered(false)
+        .border_color(col(if lit { ACCENT_TEXT } else { EDGE }))
         .context_menu(|menu, _, _| {
             let [cut, copy, paste] = crate::strings::EDIT_MENU;
             menu.menu(cut, Box::new(Cut)).menu(copy, Box::new(Copy)).menu(paste, Box::new(Paste))
