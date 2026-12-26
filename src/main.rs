@@ -2,7 +2,9 @@
 
 mod after;
 mod app;
+mod brand;
 mod caps;
+mod controls;
 mod deps;
 mod encode;
 mod filters;
@@ -13,74 +15,75 @@ mod presets;
 mod probe;
 mod queue;
 mod settings;
+mod skin;
 mod strings;
-mod ui;
 mod view;
 
-fn main() -> eframe::Result {
+use gpui_kit::QuitMode;
+use gpui_kit::prelude::*;
+
+fn main() {
     let set = settings::Settings::load();
     // Files given on the command line, as when Windows opens them with this program.
     let open: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
-    let mut size = app::START_SIZE;
-    let mut viewport = eframe::egui::ViewportBuilder::default().with_app_id("stiva").with_min_inner_size(app::MIN_SIZE);
-    // On macOS the window keeps the system's frame, so its own buttons, resizing and full screen, with the title bar
-    // made see-through: Stiva's dark bar shows under the buttons. Elsewhere Stiva draws the whole frame itself.
-    viewport = if cfg!(target_os = "macos") {
-        viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
-    } else {
-        viewport.with_decorations(false)
-    };
-    if let Some(g) = &set.window {
-        size = [g.size[0].max(app::MIN_SIZE[0]), g.size[1].max(app::MIN_SIZE[1])];
-        if let Some(p) = g.pos.filter(|p| p[0] > -10000.0 && p[1] > -10000.0 && p[0] < 20000.0 && p[1] < 20000.0) {
-            viewport = viewport.with_position(p);
-        }
-        viewport = viewport.with_maximized(g.maximized);
-    }
-    viewport = viewport.with_inner_size(size);
-    if let Some((rgba, width, height)) = icon::rgba() {
-        viewport = viewport.with_icon(eframe::egui::IconData { rgba, width, height });
-    }
-    // Dropped files reach the window only through X11. XWayland makes the window flash on some desktops, so
-    // that way is for whoever sets `STIVA_X11=1`; if its window cannot be opened, native Wayland takes over.
-    #[cfg(target_os = "linux")]
-    if platform::use_x11() {
-        use winit::platform::x11::EventLoopBuilderExtX11;
-        let options = eframe::NativeOptions {
-            viewport: viewport.clone(),
-            event_loop_builder: Some(Box::new(|builder| {
-                builder.with_x11();
-            })),
-            ..Default::default()
-        };
-        match launch(options, set.clone(), open.clone()) {
-            Err(eframe::Error::WinitEventLoop(e)) => {
-                eprintln!("Stiva: X11 did not start ({e}), using Wayland");
-                // A process gets one try at an event loop, so Wayland needs a fresh start.
-                use std::os::unix::process::CommandExt;
-                if let Ok(exe) = std::env::current_exe() {
-                    let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env_remove("STIVA_X11").exec();
-                    eprintln!("Stiva: could not start again: {err}");
-                }
-                return Err(eframe::Error::WinitEventLoop(e));
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::LastWindowClosed);
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        skin::apply(app::zoom_of(&set), cx);
+        skin::use_system_font(cx);
+        controls::measure(cx);
+        view::bind_keys(cx);
+        let window = gpui_kit::open_window(app::window_options(&set, cx), cx, move |window, cx| {
+            let stiva = cx.new(|cx| app::Stiva::new(set, open, window, cx));
+            let me = stiva.downgrade();
+            window.on_window_should_close(cx, move |_, cx| me.update(cx, |app, cx| app.may_close(cx)).unwrap_or(true));
+            stiva
+        });
+        cx.spawn(async move |cx| match window.await {
+            Ok((_window, _stiva)) => {
+                #[cfg(target_os = "macos")]
+                cx.update(|cx| menu(_window, _stiva.downgrade(), cx));
             }
-            done => return done,
-        }
-    }
-    launch(eframe::NativeOptions { viewport, ..Default::default() }, set, open)
+            Err(e) => {
+                eprintln!("Stiva: the window did not open: {e:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
 }
 
-fn launch(options: eframe::NativeOptions, set: settings::Settings, open: Vec<std::path::PathBuf>) -> eframe::Result {
-    eframe::run_native(
-        strings::APP_NAME,
-        options,
-        Box::new(move |cc| {
-            ui::fonts(&cc.egui_ctx);
-            ui::apply(&cc.egui_ctx);
-            if let Some(z) = set.zoom.filter(|z| z.is_finite()) {
-                cc.egui_ctx.set_zoom_factor(z.clamp(*app::ZOOM_RANGE.start(), *app::ZOOM_RANGE.end()));
-            }
-            Ok(Box::new(app::App::new(cc.egui_ctx.clone(), set, open)))
-        }),
-    )
+/// The menu every program has on a Mac, with its shortcuts. Quitting asks first while a file is being encoded, as
+/// closing the window does.
+#[cfg(target_os = "macos")]
+fn menu(window: gpui_kit::AnyWindowHandle, stiva: gpui_kit::WeakEntity<app::Stiva>, cx: &mut gpui_kit::App) {
+    use gpui_kit::{KeyBinding, Menu, MenuItem};
+    gpui_kit::actions!(stiva_menu, [Hide, HideOthers, ShowAll, Quit]);
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(move |_: &Quit, cx| {
+        let stiva = stiva.clone();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                if stiva.update(cx, |app, cx| app.may_close(cx)).unwrap_or(true) {
+                    window.remove_window();
+                }
+            });
+        });
+    });
+    cx.bind_keys([
+        KeyBinding::new("cmd-h", Hide, None),
+        KeyBinding::new("alt-cmd-h", HideOthers, None),
+        KeyBinding::new("cmd-q", Quit, None),
+    ]);
+    let name = strings::APP_NAME;
+    cx.set_menus([Menu::new(name).items([
+        MenuItem::action(format!("Hide {name}"), Hide),
+        MenuItem::action("Hide Others", HideOthers),
+        MenuItem::action("Show All", ShowAll),
+        MenuItem::separator(),
+        MenuItem::action(format!("Quit {name}"), Quit),
+    ])]);
 }

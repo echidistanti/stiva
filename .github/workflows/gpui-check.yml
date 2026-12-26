@@ -13,6 +13,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+      - run: cargo check --locked --tests
+      - run: cargo test --locked
+
+  # The window drawn without a graphics card, in the same screens as the old one, and a real drag and drop on Wayland.
+  look:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: System libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev \
+            ffmpeg libgl1-mesa-dri libegl1 mesa-vulkan-drivers xvfb xdotool imagemagick fonts-noto-core python3-xlib \
+            sway grim wayvnc python3-gi gir1.2-gtk-3.0 dbus pipx
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          echo "STIVA_FFDIR=/usr/bin" >> "$GITHUB_ENV"
+      - run: cargo build --locked
+      - run: bash .github/look.sh target/debug/stiva new
+      - name: Drop files on it in a Wayland session
+        if: always()
+        run: |
+          pipx install vncdotool
+          mkdir -p /tmp/drop
+          for name in "Harbor lights" "Città & Co"; do
+            ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440 -t 5 \
+              -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac "/tmp/drop/$name.mp4"
+          done
+          .github/wayland/wayland-drop.sh "$PWD/target/debug/stiva" stiva 500 500
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: shots/
+          retention-days: 14
+
   # The window as it is in the last release, photographed in the same screens as the new one.
   old:
     if: contains(github.event.head_commit.message, 'reference pictures')

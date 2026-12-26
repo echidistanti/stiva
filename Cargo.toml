@@ -8,7 +8,10 @@ repository = "https://github.com/echidistanti/stiva"
 
 [dependencies]
 dirs = "7.0.0"
-eframe = "0.37.0"
+# The channel the threads talk to the window through.
+futures = "0.3"
+# The window: GPUI, the controls of GPUI Component and their icons.
+gpui-kit = "1.1.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.18.0"
 serde = { version = "1", features = ["derive"] }
@@ -21,7 +24,7 @@ sha2 = "0.11.1"
 ureq = "3.5.2"
 
 [target.'cfg(windows)'.dependencies]
-# The progress on the taskbar button and the notifications. Same major as the one eframe's dependencies already bring.
+# The progress on the taskbar button and the notifications. Same major as the one GPUI already brings.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -42,8 +45,6 @@ libc = "0.2"
 # Notifications, sleep and shutdown, and showing a file in the file manager all go over D-Bus. Same major as the one
 # the file dialogs (rfd) already bring.
 zbus = "5"
-# To ask for the X11 backend; the same version eframe already uses, with the X11 feature it already turns on.
-winit = { version = "0.30", default-features = false, features = ["x11"] }
 
 [build-dependencies]
 winresource = "0.1.34"
