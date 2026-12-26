@@ -47,22 +47,33 @@ const TOP_BAR: f32 = 61.0;
 
 actions!(stiva, [OpenFiles, EncodeNow, ToggleOptions, PasteFiles, Larger, Smaller, NormalSize, Dismiss]);
 
-/// Ctrl on Windows and Linux, Command on macOS. A field that has the focus takes what it uses first: Ctrl+V, Escape.
-pub fn bind_keys(cx: &mut App) {
+/// A key together with Ctrl on Windows and Linux, with Command on macOS.
+macro_rules! main_key {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") { concat!("cmd-", $key) } else { concat!("ctrl-", $key) }
+    };
+}
+
+/// The shortcuts. A field that has the focus takes what it uses first: Ctrl+V, Escape.
+fn keys() -> Vec<KeyBinding> {
     let here = Some("Stiva");
-    cx.bind_keys([
-        KeyBinding::new("secondary-o", OpenFiles, here),
-        KeyBinding::new("secondary-enter", EncodeNow, here),
+    vec![
+        KeyBinding::new(main_key!("o"), OpenFiles, here),
+        KeyBinding::new(main_key!("enter"), EncodeNow, here),
         // A field would keep this one for itself, and do nothing with it.
-        KeyBinding::new("secondary-enter", EncodeNow, Some("Stiva > Input")),
-        KeyBinding::new("secondary-,", ToggleOptions, here),
-        KeyBinding::new("secondary-v", PasteFiles, here),
-        KeyBinding::new("secondary-=", Larger, here),
-        KeyBinding::new("secondary-+", Larger, here),
-        KeyBinding::new("secondary--", Smaller, here),
-        KeyBinding::new("secondary-0", NormalSize, here),
+        KeyBinding::new(main_key!("enter"), EncodeNow, Some("Stiva > Input")),
+        KeyBinding::new(main_key!(","), ToggleOptions, here),
+        KeyBinding::new(main_key!("v"), PasteFiles, here),
+        KeyBinding::new(main_key!("="), Larger, here),
+        KeyBinding::new(main_key!("+"), Larger, here),
+        KeyBinding::new(main_key!("-"), Smaller, here),
+        KeyBinding::new(main_key!("0"), NormalSize, here),
         KeyBinding::new("escape", Dismiss, here),
-    ]);
+    ]
+}
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys(keys());
 }
 
 pub enum Action {
@@ -761,5 +772,14 @@ impl Render for Stiva {
                 app.settle(window, cx);
             });
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_shortcut_is_one_the_library_can_read() {
+        // A key it cannot read ends the program as it starts.
+        assert_eq!(super::keys().len(), 10);
     }
 }
