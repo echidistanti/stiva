@@ -1,0 +1,45 @@
+name: GPUI check
+
+# Temporary: a quick answer from the compiler while the window moves to GPUI. Removed before the branch is merged.
+on:
+  push:
+    branches: [gpui]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-check
+  cancel-in-progress: true
+
+jobs:
+  # The window as it is in the last release, photographed in the same screens as the new one.
+  old:
+    if: contains(github.event.head_commit.message, 'reference pictures')
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get ffmpeg and the last release
+        run: |
+          base=https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest
+          name=$(curl -fsSL --retry 3 "$base/checksums.sha256" | awk '{print $2}' | grep -E '^ffmpeg-n[0-9]+\.[0-9]+-latest-linux64-gpl-[0-9]+\.[0-9]+\.tar\.xz$' | sort -V | tail -1)
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          curl -fsSL --retry 3 "$base/$name" | tar -xJ -C "$RUNNER_TEMP/ffmpeg" --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
+          echo "STIVA_FFDIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+          gh release download v0.5.0 --pattern '*.AppImage' --output "$RUNNER_TEMP/old.AppImage"
+          chmod +x "$RUNNER_TEMP/old.AppImage" && cd "$RUNNER_TEMP" && ./old.AppImage --appimage-extract > /dev/null
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 xvfb xdotool imagemagick \
+            fonts-noto-core python3-xlib
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+      - run: bash .github/look.sh "$RUNNER_TEMP/squashfs-root/usr/bin/stiva" old
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: old
+          path: shots/
+          retention-days: 14
