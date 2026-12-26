@@ -12,6 +12,7 @@ use gpui_kit::component::{
     tooltip::Tooltip,
     v_flex,
 };
+#[allow(unused_imports)]
 pub use gpui_kit::base::A11yDisabledExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -176,9 +177,10 @@ fn on_wayland() -> bool {
 /// How the window opens: no frame of the system, since `title_bar` draws it, except for the three buttons on macOS.
 /// `start` and `min` are the measures of the window as it is seen.
 pub fn window_options(app_id: &str, title: &str, start: [f32; 2], min: [f32; 2], cx: &App) -> WindowOptions {
-    let start = start.map(|side| side + SHADOW);
-    // Wayland takes the smallest size without the shadow, X11 with it.
-    let min = if on_wayland() { min } else { min.map(|side| side + SHADOW) };
+    // An X11 window counts the shadow in its size. A Wayland compositor hears the size before the library adds the
+    // shadow, and gives it back as the size of the window as it is seen (measured on sway).
+    let shadow = if on_wayland() { 0.0 } else { SHADOW };
+    let (start, min) = (start.map(|side| side + shadow), min.map(|side| side + shadow));
     let bounds = Bounds::centered(None, size(px(start[0]), px(start[1])), cx);
     let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

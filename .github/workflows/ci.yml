@@ -43,6 +43,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ffmpeg"
           tar -xJf ffmpeg.tar.xz -C "$RUNNER_TEMP/ffmpeg" --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
           echo "STIVA_FFDIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
       - name: Test
         run: cargo test --locked
 
@@ -52,16 +56,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
       - name: Build
         run: cargo build --release --locked
+      - name: What it needs from the system
+        run: objdump -p target/release/stiva | grep NEEDED
       - name: Pack the AppImage
         run: |
-          sudo apt-get update && sudo apt-get install -y zsync
           packaging/linux/build-appimage.sh "0.0.0-ci" target/release/stiva dist
       - name: Start it
-        # A window needs a display and a GL driver; the program is still running after 15 seconds if it came up.
+        # A window needs a display and a driver for Vulkan or OpenGL, here ones that need no graphics card; the program is
+        # still running after 15 seconds if it came up.
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 mesa-vulkan-drivers
           chmod +x dist/*.AppImage
           export APPIMAGE_EXTRACT_AND_RUN=1 HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/home/data"
           mkdir -p "$HOME"

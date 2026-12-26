@@ -42,11 +42,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev \
             ffmpeg libgl1-mesa-dri libegl1 mesa-vulkan-drivers xvfb xdotool imagemagick fonts-noto-core python3-xlib \
-            sway grim wayvnc python3-gi gir1.2-gtk-3.0 dbus pipx
+            sway mutter grim wayvnc python3-gi gir1.2-gtk-3.0 dbus pipx
           sudo mkdir -p /home/user && sudo chown "$USER" /home/user
           echo "STIVA_FFDIR=/usr/bin" >> "$GITHUB_ENV"
       - run: cargo build --locked
       - run: bash .github/look.sh target/debug/stiva new
+      - name: Open and close it, again and again
+        if: always()
+        run: bash .github/look-reopen.sh target/debug/stiva
       - name: Drop files on it in a Wayland session
         if: always()
         run: |

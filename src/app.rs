@@ -27,6 +27,8 @@ pub const START_SIZE: [f32; 2] = [1100.0, 760.0];
 const LOG_LINES: usize = 4000;
 /// How long the settings wait after the last change before they are written.
 const SAVE_AFTER: Duration = Duration::from_millis(800);
+/// By then the desktop has given the window its size and its frame.
+const OPENED_AFTER: Duration = Duration::from_millis(400);
 /// The search for ffmpeg is usually over in a moment: the window says it is searching only past this.
 pub const SETUP_QUIET: Duration = Duration::from_millis(400);
 
@@ -41,13 +43,24 @@ pub fn least_size(zoom: f32, screen: Option<gpui_kit::Size<gpui_kit::Pixels>>) -
     size(px((MIN_SIZE[0] * zoom).min(room[0])), px((MIN_SIZE[1] * zoom).min(room[1])))
 }
 
-/// How the window opens: where and as large as it was left, or in the middle of the screen the first time.
-pub fn window_options(set: &Settings, cx: &gpui_kit::App) -> gpui_kit::WindowOptions {
+/// Whether a window differs from the size it was asked for by the room of the shadow and nothing else. Any other
+/// difference is the choice of the desktop, and stays.
+fn off_by_the_shadow(off: [f32; 2]) -> bool {
+    SHADOW > 0.0 && off.iter().all(|d| (d.abs() - SHADOW).abs() < 1.0) && off[0].signum() == off[1].signum()
+}
+
+/// The size the window opens with, as it is seen, and the smallest it can have.
+fn opening_size(set: &Settings, cx: &gpui_kit::App) -> ([f32; 2], [f32; 2]) {
     let least = least_size(zoom_of(set), cx.primary_display().map(|d| d.bounds().size));
     let least = [least.width.as_f32(), least.height.as_f32()];
+    let want = set.window.as_ref().map_or(START_SIZE, |g| g.size);
+    ([want[0].max(least[0]), want[1].max(least[1])], least)
+}
+
+/// How the window opens: where and as large as it was left, or in the middle of the screen the first time.
+pub fn window_options(set: &Settings, cx: &gpui_kit::App) -> gpui_kit::WindowOptions {
+    let (frame, least) = opening_size(set, cx);
     let kept = set.window.as_ref();
-    let want = kept.map_or(START_SIZE, |g| g.size);
-    let frame = [want[0].max(least[0]), want[1].max(least[1])];
     let mut options = crate::skin::window_options("stiva", crate::strings::APP_NAME, frame, least, cx);
     if let Some(g) = kept {
         let mut bounds = options.window_bounds.map(|b| b.get_bounds()).unwrap_or_default();
@@ -285,6 +298,8 @@ pub struct Stiva {
     pub confirm_stop: bool,
     /// The window has the keyboard focus, so the user is looking at it.
     pub focused: bool,
+    /// The window has the size it opens with: from here on, a new size is the user's and is worth keeping.
+    opened: bool,
     /// The window closes when the step in hand is over.
     leave: bool,
     /// When the search for ffmpeg began, so a quick one does not flash a card on the screen.
@@ -361,6 +376,7 @@ impl Stiva {
             quit_confirmed: false,
             confirm_stop: false,
             focused: true,
+            opened: false,
             leave: false,
             setup_started: Instant::now(),
             note: None,
@@ -398,11 +414,7 @@ impl Stiva {
         }
         app.start_setup(false);
         app.listen(window, cx);
-        // An X11 desktop that draws the frame itself leaves no shadow around it, so the room for one goes.
-        if SHADOW > 0.0 && matches!(window.window_decorations(), gpui_kit::Decorations::Server) && !window.is_maximized() {
-            let now = window.bounds().size;
-            window.resize(size(now.width - px(SHADOW), now.height - px(SHADOW)));
-        }
+        app.settle_size(window, cx);
         app
     }
 
@@ -1198,8 +1210,36 @@ impl Stiva {
         self.open_files(files.into_iter().filter(|p| p.is_file()).collect());
     }
 
+    /// Brings the window to the size it was asked for, a moment after it opened. The size the system hears has the
+    /// shadow in it on some desktops and not on others: left alone, the window would grow or shrink by that at every run.
+    fn settle_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (want, _) = opening_size(&self.set, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(OPENED_AFTER).await;
+            let _ = cx.update(|window, cx| {
+                this.update(cx, |app, cx| {
+                    app.opened = true;
+                    let tiled = matches!(window.window_decorations(), gpui_kit::Decorations::Client { tiling } if tiling.is_tiled());
+                    if !tiled && !window.is_maximized() && !window.is_fullscreen() {
+                        let (outer, inner) = (window.bounds().size, window.inner_window_bounds().get_bounds().size);
+                        let off = [want[0] - inner.width.as_f32(), want[1] - inner.height.as_f32()];
+                        if off_by_the_shadow(off) {
+                            window.resize(size(outer.width + px(off[0]), outer.height + px(off[1])));
+                        }
+                    }
+                    app.track_window(window, cx);
+                    app.settle(window, cx);
+                })
+            });
+        })
+        .detach();
+    }
+
     /// Remembers where the window is, so the next run opens it there.
     pub fn track_window(&mut self, window: &Window, cx: &gpui_kit::App) {
+        if !self.opened {
+            return;
+        }
         let mut g = self.geom.clone().unwrap_or(WindowGeom { pos: None, size: START_SIZE, maximized: false });
         g.maximized = window.is_maximized();
         if !g.maximized {
@@ -1453,6 +1493,17 @@ pub fn container_note(c: Container) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn only_the_room_of_the_shadow_is_given_back() {
+        assert!(off_by_the_shadow([SHADOW, SHADOW]));
+        assert!(off_by_the_shadow([-SHADOW, -SHADOW]));
+        // The desktop, or whoever holds the mouse, chose this size.
+        for off in [[0.0, 0.0], [SHADOW, 0.0], [SHADOW, -SHADOW], [120.0, 60.0]] {
+            assert!(!off_by_the_shadow(off), "{off:?}");
+        }
+    }
 
     fn src(duration: Option<f64>) -> Source {
         Source::new(SourceInfo { duration, audio: vec![Default::default(), Default::default()], ..Default::default() })
