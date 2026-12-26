@@ -28,7 +28,7 @@ pub enum Num {
 }
 
 /// What is being dragged, for GPUI: it tells one drag from another by the type.
-struct Dragged;
+pub(super) struct Dragged;
 
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

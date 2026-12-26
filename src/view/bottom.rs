@@ -8,7 +8,6 @@ use crate::app::{Last, Page, Report, Run, Src, Stiva};
 use crate::brand::ACCENT;
 use crate::controls::{ROW, button, card, check, choice, close, fold, level, muted, pick, pill, say, strong};
 use crate::probe::{human_change, human_duration, human_size};
-use crate::settings::DestMode;
 use crate::skin::{CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u};
 use crate::strings as s;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, label::Label, scroll::ScrollableElement as _, v_flex};
@@ -286,7 +285,7 @@ impl Stiva {
             (false, w) if w > 1 => format!("{} {w} files", s::ENCODE),
             _ => s::ENCODE.to_string(),
         };
-        let next = self.set.dest_mode == DestMode::NextToSource;
+        let next = self.dest_mode_next();
         let path = self.out_dir_for_display().display().to_string();
         let row = h_flex()
             .items_start()

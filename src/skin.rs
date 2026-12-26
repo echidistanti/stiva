@@ -4,7 +4,6 @@
 #![allow(dead_code)]
 
 use crate::brand;
-pub use gpui_kit::base::A11yDisabledExt;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Theme, ThemeMode, TitleBar,
     button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _},
@@ -13,11 +12,12 @@ use gpui_kit::component::{
     tooltip::Tooltip,
     v_flex,
 };
+pub use gpui_kit::base::A11yDisabledExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, ClickEvent, ClipboardEntry, Decorations, DefiniteLength, Div,
-    ElementId, ExternalPaths, Hsla, MouseButton, PathBuilder, Pixels, Point, Rems, Role, SharedString, Stateful, Window, WindowBounds,
-    WindowControlArea, WindowDecorations, WindowOptions, canvas, div, font, point, px, relative, rems, rgb, size,
+    ElementId, ExternalPaths, Hsla, MouseButton, PathBuilder, Pixels, Point, Rems, Role, SharedString, Stateful, Window,
+    WindowBounds, WindowControlArea, WindowDecorations, WindowOptions, canvas, div, font, point, px, relative, rems, rgb, size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -151,7 +151,7 @@ pub fn use_system_font(cx: &mut App) {
     let Some(family) = asked.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()) else {
         return;
     };
-    if cx.text_system().all_font_names().iter().any(|name| *name == family) {
+    if cx.text_system().all_font_names().contains(&family) {
         Theme::update(cx, |t| t.font_family = family.into());
     }
 }
@@ -228,7 +228,8 @@ pub fn title_bar(
                 .child(div().text_size(u(T_CAPTION)).text_color(col(MUTED)).child(name)),
         )
         .when(ours, |bar| {
-            let (size_icon, size_label) = if maximized { (Caption::Restore, labels.restore) } else { (Caption::Maximize, labels.maximize) };
+            let (size_icon, size_label) =
+                if maximized { (Caption::Restore, labels.restore) } else { (Caption::Maximize, labels.maximize) };
             bar.child(
                 h_flex()
                     .h_full()
@@ -249,7 +250,12 @@ enum Caption {
 
 /// One button of the title bar. Not a stop of the Tab key: the caption buttons of a window never are, the system has
 /// keys for them. On Windows the system does the click, from the area declared here.
-fn caption_button(id: &'static str, icon: Caption, label: SharedString, act: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
+fn caption_button(
+    id: &'static str,
+    icon: Caption,
+    label: SharedString,
+    act: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let hover = if icon == Caption::Close { 0xe81123 } else { 0x2a2c2f };
     let tip = label.clone();
     div()
@@ -320,7 +326,11 @@ fn ring() -> Vec<BoxShadow> {
 /// reaches it, and tells a screen reader when it is off.
 pub fn control(id: impl Into<ElementId>, role: Role, name: impl Into<SharedString>, enabled: bool) -> Stateful<Div> {
     let el = div().id(id).role(role).aria_label(name);
-    if enabled { el.focusable().tab_stop(true).cursor_pointer().focus_visible(|s| s.shadow(ring())) } else { el.opacity(0.5) }
+    if enabled {
+        el.focusable().tab_stop(true).cursor_pointer().focus_visible(|s| s.shadow(ring()))
+    } else {
+        el.opacity(0.5)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -335,7 +345,13 @@ pub enum Kind {
 }
 
 /// A rounded button. `text_size` lets the main action be bigger. The caller adds `.on_click`, `.tooltip`, `.disabled`.
-pub fn pill(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kind, text_size: f32, cx: &App) -> Button {
+pub fn pill(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    kind: Kind,
+    text_size: f32,
+    cx: &App,
+) -> Button {
     let text: SharedString = text.into();
     let button = Button::new(id)
         .accessibility_label(text.clone())
@@ -347,8 +363,13 @@ pub fn pill(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kind,
         Kind::Primary => button.primary(),
         Kind::Soft => button.secondary(),
         Kind::Danger => button.danger(),
-        Kind::Ghost => button
-            .custom(ButtonCustomVariant::new(cx).foreground(col(MUTED)).hover_foreground(col(TEXT)).hover(col(FIELD)).active(col(HOVER))),
+        Kind::Ghost => button.custom(
+            ButtonCustomVariant::new(cx)
+                .foreground(col(MUTED))
+                .hover_foreground(col(TEXT))
+                .hover(col(FIELD))
+                .active(col(HOVER)),
+        ),
     }
 }
 
@@ -431,7 +452,9 @@ pub fn segmented(
             .text_size(u(T_BODY))
             .text_color(col(if on { brand::ACCENT_TEXT } else { TEXT }))
             .when(on, |s| s.bg(col(brand::ACCENT_DIM)))
-            .when(enabled && !on, |s| s.hover(|s| s.bg(col(HOVER))).on_click(move |_, window, cx| pick(n, window, cx)))
+            .when(enabled && !on, |s| {
+                s.hover(|s| s.bg(col(HOVER))).on_click(move |_, window, cx| pick(n, window, cx))
+            })
             .child(label.to_string())
     });
     h_flex().w_full().h(u(32.0)).p(px(2.0)).rounded(px(9.0)).bg(col(FIELD)).items_stretch().children(parts)
@@ -464,7 +487,9 @@ pub fn choice_card(
         .child(
             h_flex()
                 .gap(u(8.0))
-                .child(text(name, T_BODY, if selected { brand::ACCENT_TEXT } else { TEXT }).flex_1().min_w_0().truncate())
+                .child(
+                    text(name, T_BODY, if selected { brand::ACCENT_TEXT } else { TEXT }).flex_1().min_w_0().truncate(),
+                )
                 .children(mark.map(|m| text(m, T_SMALL, WARN).flex_shrink_0())),
         )
         .child(text(detail, T_SMALL, MUTED).truncate())
@@ -515,7 +540,13 @@ pub fn chevron(open: bool) -> impl IntoElement {
 
 /// A tab: plain text with a line under the one that is showing. A tab chooses what the window shows; a button does
 /// something. `count` puts a number beside the name.
-pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: bool, count: usize, text_size: f32) -> Stateful<Div> {
+pub fn tab(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    count: usize,
+    text_size: f32,
+) -> Stateful<Div> {
     let label: SharedString = label.into();
     let spoken = if count > 0 { format!("{label} ({count})") } else { label.to_string() };
     control(id, Role::Tab, spoken, true)
@@ -562,11 +593,13 @@ pub fn bar(id: impl Into<ElementId>, fraction: Option<f32>, color: u32, cx: &App
     match fraction {
         Some(f) => track.child(div().h_full().rounded_full().w(relative(f.clamp(0.0, 1.0))).bg(col(color))),
         None if cx.reduce_motion() => track.child(div().size_full().bg(col(color).opacity(0.45))),
-        None => track.child(div().absolute().top_0().h_full().w(relative(0.2)).rounded_full().bg(col(color)).with_animation(
-            id,
-            Animation::new(Duration::from_millis(1250)).repeat(),
-            |el, t| el.left(relative(0.8 * if t < 0.5 { t * 2.0 } else { (1.0 - t) * 2.0 })),
-        )),
+        None => track.child(
+            div().absolute().top_0().h_full().w(relative(0.2)).rounded_full().bg(col(color)).with_animation(
+                id,
+                Animation::new(Duration::from_millis(1250)).repeat(),
+                |el, t| el.left(relative(0.8 * if t < 0.5 { t * 2.0 } else { (1.0 - t) * 2.0 })),
+            ),
+        ),
     }
 }
 
@@ -599,7 +632,11 @@ pub fn combo(
         .dropdown_menu(move |menu, _, _| {
             options.iter().enumerate().fold(menu.max_h(px(360.0)).scrollable(true), |menu, (n, label)| {
                 let pick = on_pick.clone();
-                menu.item(PopupMenuItem::new(label.clone()).checked(n == selected).on_click(move |_, window, cx| pick(n, window, cx)))
+                menu.item(
+                    PopupMenuItem::new(label.clone())
+                        .checked(n == selected)
+                        .on_click(move |_, window, cx| pick(n, window, cx)),
+                )
             })
         })
         .into_any_element()
@@ -609,7 +646,10 @@ const DROP_GROUP: &str = "drop-files";
 
 /// Makes the whole of `el` take files dragged from the file manager, wherever they are let go. Works on Windows, macOS,
 /// X11 and native Wayland. `drop_cover` shows it, in whatever part of `el` it is put.
-pub fn drop_zone(el: Stateful<Div>, on_files: impl Fn(Vec<PathBuf>, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+pub fn drop_zone(
+    el: Stateful<Div>,
+    on_files: impl Fn(Vec<PathBuf>, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     el.relative().group(DROP_GROUP).on_drop(move |paths: &ExternalPaths, window, cx| {
         cx.stop_propagation();
         on_files(paths.paths().to_vec(), window, cx);

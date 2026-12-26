@@ -15,6 +15,8 @@ mod presets;
 mod probe;
 mod queue;
 mod settings;
+// The same file in three repositories, each with its own width of the lines.
+#[rustfmt::skip]
 mod skin;
 mod strings;
 mod view;
