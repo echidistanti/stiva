@@ -80,6 +80,7 @@ impl Stiva {
         let q = self.question()?;
         let (width, title, body, answers) = self.question_parts(q, cx)?;
         let sheet = v_flex()
+            .id("sheet")
             .role(Role::Dialog)
             .aria_label(title.clone())
             .w(u(width + 14.0))

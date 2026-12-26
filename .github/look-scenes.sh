@@ -8,11 +8,14 @@ fi
 if want queue; then
     scene queue 1100 760 -- "$H1" "$videos/Interview.mp4" "$videos/Concert.mp4"; shot queue 3
     at 500 330; raw queue-hover
+    click 784 128; raw change-preset; xdotool key Escape; sleep 0.5
     combo Return; shot encoding 4
     click 154 64; shot encoding-file
+    click 1044 730; shot paused
+    click 45 675; shot encoding-log
     click 951 730; shot stop
     xdotool key Escape; sleep 0.5
-    click 500 645; shot encoding-log
+    click 1077 17; shot quit
 fi
 if want tracks; then
     scene tracks 1100 760 queue=waiting; click 230 64; click 300 200; shot tracks
@@ -35,7 +38,11 @@ if want size; then scene size 1100 1000 customize encode=size -- "$H1"; shot out
 if want bitrate; then scene bitrate 1100 1000 customize encode=bitrate; click 480 552; shot bitrate; fi
 if want crop; then scene crop 1100 1200 customize encode=crop -- "$H1"; click 598 552; shot crop; fi
 if want mp3; then scene mp3 1100 1000 customize encode=mp3 -- "$H1"; shot mp3; click 540 552; shot mp3-audio; fi
-if want mine; then scene mine 1100 1100 customize mine -- "$H1"; shot mine; fi
+if want mine; then scene mine 1100 1100 customize mine -- "$H1"; shot mine
+    click 612 693; raw format-list; xdotool key Escape; sleep 0.5
+    click 955 644; shot save-as; xdotool key Escape; sleep 0.5
+    click 1038 644; raw more
+fi
 if want min; then
     scene min 900 600 -- "$H1"; shot min
     click 230 64; shot min-queue
