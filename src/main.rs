@@ -9,6 +9,7 @@ mod deps;
 mod encode;
 mod filters;
 mod icon;
+mod icons;
 mod model;
 mod platform;
 mod presets;
@@ -28,7 +29,7 @@ fn main() {
     let set = settings::Settings::load();
     // Files given on the command line, as when Windows opens them with this program.
     let open: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::LastWindowClosed);
+    let app = gpui_kit::application().with_assets(icons::AppAssets).with_quit_mode(QuitMode::LastWindowClosed);
     app.run(move |cx| {
         gpui_kit::init(cx);
         skin::apply(app::zoom_of(&set), cx);

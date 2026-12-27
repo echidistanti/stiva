@@ -4,8 +4,8 @@
 
 use crate::brand::{ACCENT, ACCENT_DIM, ACCENT_DIM_HOVER, ACCENT_FILL, ACCENT_TEXT};
 use crate::skin::{
-    self, CARD, DANGER, DANGER_DIM, DANGER_DIM_HOVER, EDGE, FIELD, HOVER, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_SMALL, TEXT,
-    WARN, col, stroke, u,
+    self, CARD, DANGER, DANGER_DIM, DANGER_DIM_HOVER, EDGE, FIELD, Face, HOVER, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_SMALL,
+    TEXT, WARN, col, stroke, u,
 };
 use gpui_kit::base::{Button as Press, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::component::{
@@ -97,8 +97,8 @@ pub fn tip(el: Press, text: &'static str) -> Press {
 }
 
 /// A rounded button. `text_size` lets the main action be bigger.
-pub fn pill(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kind, text_size: f32, cx: &App) -> Button {
-    let button = skin::pill(id, text, kind, text_size, cx).h(u(text_size * PILL)).cursor_pointer();
+pub fn pill(id: impl Into<ElementId>, face: impl Into<Face>, kind: Kind, text_size: f32, cx: &App) -> Button {
+    let button = skin::pill(id, face, kind, text_size, cx).h(u(text_size * PILL)).cursor_pointer();
     if kind != Kind::Danger {
         return button;
     }
@@ -118,19 +118,19 @@ pub fn only_if(enabled: bool, button: Button, kind: Kind) -> Button {
 }
 
 /// The same for the usual size of text.
-pub fn button(id: impl Into<ElementId>, text: impl Into<SharedString>, kind: Kind, cx: &App) -> Button {
-    pill(id, text, kind, T_BODY, cx)
+pub fn button(id: impl Into<ElementId>, face: impl Into<Face>, kind: Kind, cx: &App) -> Button {
+    pill(id, face, kind, T_BODY, cx)
 }
 
 /// A button whose panel is open, like Options.
-pub fn chosen(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> Button {
+pub fn chosen(id: impl Into<ElementId>, face: impl Into<Face>, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx)
         .color(col(ACCENT))
         .foreground(col(ACCENT_TEXT))
         .hover_foreground(col(ACCENT_TEXT))
         .hover(col(ACCENT_DIM_HOVER))
         .active(col(ACCENT_DIM_HOVER));
-    button(id, text, Kind::Soft, cx).custom(look).bg(col(ACCENT_DIM)).border_1().border_color(col(ACCENT))
+    button(id, face, Kind::Soft, cx).custom(look).bg(col(ACCENT_DIM)).border_1().border_color(col(ACCENT))
 }
 
 /// How a tab looks: a page of the window at the top, or a part of a page.

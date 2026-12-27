@@ -8,6 +8,7 @@ use crate::controls::{
 };
 use crate::encode::Job;
 use crate::filters::{Crop, Deinterlace, Filters, Margins, Rotate, Strength};
+use crate::icons::Glyph;
 use crate::model::{AUDIO_KBPS, AudioCodec, Container, Mixdown, RateMode, SIZE_STEPS, SvtTune, VideoCodec};
 use crate::presets::{self, Group, Preset};
 use crate::probe::human_bitrate;
@@ -97,19 +98,22 @@ impl Stiva {
         let tabs = [(Tab::Output, s::TAB_OUTPUT), (Tab::Video, s::TAB_VIDEO), (Tab::Audio, s::TAB_AUDIO), (Tab::Filters, s::TAB_FILTERS)];
         let app = cx.weak_entity();
         // At the right, as they are read: Save (for your own preset, once changed), Save as, then the menu.
-        let more = button("preset-more", s::PRESET_MORE, Kind::Soft, cx).dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            let mut lines =
-                vec![(s::PRESET_EXPORT, (|| Action::ExportPreset) as fn() -> Action), (s::PRESET_IMPORT, || Action::ImportPreset)];
-            if own {
-                lines.push((s::PRESET_DELETE, || Action::AskDelete));
-            }
-            lines.into_iter().fold(menu, |menu, (label, make)| {
-                let app = app.clone();
-                menu.item(menu_line(label).on_click(move |_, window, cx| {
-                    let _ = app.update(cx, |app, cx| app.act(make(), window, cx));
-                }))
-            })
-        });
+        let more = button("preset-more", (Glyph::Ellipsis, s::PRESET_MORE), Kind::Soft, cx).dropdown_menu_with_anchor(
+            Anchor::TopRight,
+            move |menu, _, _| {
+                let mut lines =
+                    vec![(s::PRESET_EXPORT, (|| Action::ExportPreset) as fn() -> Action), (s::PRESET_IMPORT, || Action::ImportPreset)];
+                if own {
+                    lines.push((s::PRESET_DELETE, || Action::AskDelete));
+                }
+                lines.into_iter().fold(menu, |menu, (label, make)| {
+                    let app = app.clone();
+                    menu.item(menu_line(label).on_click(move |_, window, cx| {
+                        let _ = app.update(cx, |app, cx| app.act(make(), window, cx));
+                    }))
+                })
+            },
+        );
         h_flex()
             .gap(u(4.0))
             .border_b_1()
@@ -123,9 +127,14 @@ impl Stiva {
                     .flex_shrink_0()
                     .gap(u(8.0))
                     .when(own && self.preset_modified(), |r| {
-                        r.child(button("preset-save", s::PRESET_SAVE, Kind::Soft, cx).on_click(on(cx, || Action::SavePreset)))
+                        r.child(
+                            button("preset-save", (Glyph::Save, s::PRESET_SAVE), Kind::Soft, cx).on_click(on(cx, || Action::SavePreset)),
+                        )
                     })
-                    .child(button("preset-save-as", s::PRESET_SAVE_AS, Kind::Soft, cx).on_click(on(cx, || Action::OpenSaveAs)))
+                    .child(
+                        button("preset-save-as", (Glyph::SavePen, s::PRESET_SAVE_AS), Kind::Soft, cx)
+                            .on_click(on(cx, || Action::OpenSaveAs)),
+                    )
                     .child(more),
             )
     }
