@@ -5,7 +5,7 @@
 //! be no favour.
 
 use crate::after::TaskbarState;
-use eframe::egui;
+use gpui_kit::{Pixels, PlatformDisplay, Point, Window};
 
 /// Shows a notification under Stiva's own name. Fire and forget: if the system will not show it, nothing happens.
 pub fn notify(title: &str, body: &str) {
@@ -32,40 +32,7 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
-/// Whether to open the window through X11 on a Wayland desktop, which only `STIVA_X11=1` asks for. Dropping a
-/// file onto the window works only there: the window library hands over dropped files through X11 alone, so
-/// under plain Wayland the drop never arrives. XWayland carries it, but on COSMIC the window flashes now and
-/// then, so the default is native Wayland and the drop is given up.
-#[cfg(target_os = "linux")]
-pub fn use_x11() -> bool {
-    x11_wanted(wayland_session(), env_set("DISPLAY"), env_set("STIVA_X11"))
-}
-
-#[cfg(target_os = "linux")]
-fn env_set(name: &str) -> bool {
-    std::env::var_os(name).is_some_and(|v| !v.is_empty())
-}
-
-#[cfg(target_os = "linux")]
-fn wayland_session() -> bool {
-    env_set("WAYLAND_DISPLAY") || env_set("WAYLAND_SOCKET")
-}
-
-/// Whether a file can be dropped onto the window: always on Windows, macOS and X11, never on a native Wayland
-/// window. The texts that invite a drop are shown only where it works.
-pub fn drop_works() -> bool {
-    #[cfg(not(target_os = "linux"))]
-    {
-        true
-    }
-    #[cfg(target_os = "linux")]
-    {
-        static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *WORKS.get_or_init(|| drop_possible(wayland_session(), use_x11()))
-    }
-}
-
-/// The files named in pasted text, which is what Ctrl+V offers where a drop cannot arrive: one per line, with
+/// The files named in pasted text, for a Ctrl+V that brings paths and not the files themselves: one per line, with
 /// or without quotes (Windows' "Copy as path"), or as file:// addresses (what file managers on Linux copy).
 pub fn pasted_paths(text: &str) -> Vec<std::path::PathBuf> {
     text.lines()
@@ -99,14 +66,34 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-#[cfg(target_os = "linux")]
-fn drop_possible(wayland_session: bool, x11_chosen: bool) -> bool {
-    !wayland_session || x11_chosen
+/// What to add to a place GPUI gives on this screen to have it from the corner of the main one. On macOS GPUI counts
+/// from the corner of the screen the window is on, elsewhere from the main one already.
+#[cfg(not(target_os = "macos"))]
+pub fn screen_corner(_: &dyn PlatformDisplay) -> Point<Pixels> {
+    Point::default()
 }
 
-#[cfg(target_os = "linux")]
-fn x11_wanted(wayland_session: bool, x11_available: bool, asked_for: bool) -> bool {
-    wayland_session && x11_available && asked_for
+#[cfg(target_os = "macos")]
+pub fn screen_corner(screen: &dyn PlatformDisplay) -> Point<Pixels> {
+    #[repr(C)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGDisplayBounds(display: u32) -> Rect;
+    }
+    // SAFETY: a plain question about a display number, which is what GPUI's id is on macOS; one that is gone gives an
+    // empty rectangle. `Rect` has the four doubles of a `CGRect`.
+    let area = unsafe { CGDisplayBounds(u64::from(screen.id()) as u32) };
+    if area.width > 0.0 && area.height > 0.0 {
+        gpui_kit::point(gpui_kit::px(area.x as f32), gpui_kit::px(area.y as f32))
+    } else {
+        Point::default()
+    }
 }
 
 /// The progress shown on Stiva's button in the taskbar.
@@ -120,14 +107,14 @@ pub struct Taskbar {
 impl Taskbar {
     /// Shows `state`, if it is not what is shown already.
     #[cfg_attr(not(windows), allow(unused_variables))]
-    pub fn set(&mut self, frame: &eframe::Frame, state: TaskbarState) {
+    pub fn set(&mut self, window: &Window, state: TaskbarState) {
         let state = Some(state).filter(|s| *s != TaskbarState::None);
         if self.shown == state || (state.is_none() && self.shown.is_none()) {
             return;
         }
         #[cfg(windows)]
         {
-            let Some(hwnd) = imp::hwnd(frame) else { return };
+            let Some(hwnd) = imp::hwnd(window) else { return };
             let state = state.unwrap_or(TaskbarState::None);
             if imp::set_progress(&mut self.list, hwnd, state) {
                 self.shown = Some(state).filter(|s| *s != TaskbarState::None);
@@ -144,11 +131,6 @@ impl Taskbar {
     pub fn shown(&self) -> Option<TaskbarState> {
         self.shown
     }
-}
-
-/// Whether the window has the keyboard focus, to leave out a notification for a window the user is looking at.
-pub fn focused(ctx: &egui::Context) -> bool {
-    ctx.input(|i| i.viewport().focused.unwrap_or(true))
 }
 
 /// The id Windows files Stiva's notifications under. The installer gives the shortcuts the same one.
@@ -396,8 +378,9 @@ mod imp {
         cmd.spawn().is_ok()
     }
 
-    pub fn hwnd(frame: &eframe::Frame) -> Option<isize> {
-        match frame.window_handle().ok()?.as_raw() {
+    pub fn hwnd(window: &gpui_kit::Window) -> Option<isize> {
+        // GPUI's own `window_handle` hides the one of the trait.
+        match HasWindowHandle::window_handle(window).ok()?.as_raw() {
             RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
             _ => None,
         }
@@ -407,7 +390,7 @@ mod imp {
     pub fn set_progress(list: &mut Option<ITaskbarList3>, hwnd: isize, state: TaskbarState) -> bool {
         if list.is_none() {
             unsafe {
-                // winit has set COM up already; this only matters if it has not. "Already initialised" is fine.
+                // GPUI has set COM up already; this only matters if it has not. "Already initialised" is fine.
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                 let made: windows::core::Result<ITaskbarList3> = CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
                 match made {
@@ -450,23 +433,6 @@ mod tests {
         assert!(xml.contains("<text>a&lt;b&gt;&amp;c</text>"));
         assert!(xml.contains("&quot;x&quot; &apos;y&apos;</text>"), "{xml}");
         assert_eq!(xml.matches("<text>").count(), 2, "nothing a file name holds can open a new element");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_drop_works_everywhere_except_in_a_native_wayland_window() {
-        assert!(drop_possible(false, false), "an X11 session");
-        assert!(drop_possible(true, true), "Wayland, opened through X11");
-        assert!(!drop_possible(true, false), "a native Wayland window never gets the drop");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn x11_is_chosen_only_on_wayland_with_xwayland_and_when_asked_for() {
-        assert!(x11_wanted(true, true, true), "STIVA_X11 on Wayland with XWayland: X11, so that dropped files arrive");
-        assert!(!x11_wanted(true, true, false), "by default native Wayland stays");
-        assert!(!x11_wanted(true, false, true), "no X server to go through: stay on Wayland");
-        assert!(!x11_wanted(false, true, true), "a plain X11 session needs no detour");
     }
 
     #[test]

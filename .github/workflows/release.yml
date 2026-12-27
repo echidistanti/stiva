@@ -58,12 +58,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # What the window is built on, and zsync: the AppImage carries its update information, and zsyncmake writes the
+      # file that goes with it (see the script).
+      - name: System libraries and zsync
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+
       - name: Build stiva
         run: cargo build --release --locked
-
-      # The AppImage carries its update information; zsyncmake writes the file that goes with it (see the script).
-      - name: Install zsync
-        run: sudo apt-get update && sudo apt-get install -y zsync
 
       - name: Pack the AppImage and attach it, with its .zsync, to the release
         run: |

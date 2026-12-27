@@ -37,6 +37,7 @@ impl OnExists {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WindowGeom {
+    /// From the corner of the main screen, wherever the window is.
     pub pos: Option<[f32; 2]>,
     pub size: [f32; 2],
     pub maximized: bool,

@@ -1,6 +1,6 @@
 //! The state of the window and what happens when the user does something.
 //! Work that takes time (finding ffmpeg, reading a file, encoding) runs on threads that report
-//! through a channel; the window drains it at the start of every frame.
+//! through a channel; a task of the window waits on it, takes in what arrives and draws again.
 
 use crate::after::{self, Batch, TaskbarState, WhenDone};
 use crate::caps::Capabilities;
@@ -12,9 +12,12 @@ use crate::presets::{self, Preset};
 use crate::probe::{self, SourceInfo};
 use crate::queue::{Item, Queue, State};
 use crate::settings::{self, DestMode, Resolution, Settings, WindowGeom};
-use eframe::egui;
+use crate::skin::SHADOW;
+use crate::view::Parts;
+use futures::StreamExt as _;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui_kit::{Bounds, Context, Pixels, Window, WindowBounds, point, px, size};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub const MIN_SIZE: [f32; 2] = [900.0, 600.0];
@@ -22,6 +25,83 @@ pub const MIN_SIZE: [f32; 2] = [900.0, 600.0];
 pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.8..=2.0;
 pub const START_SIZE: [f32; 2] = [1100.0, 760.0];
 const LOG_LINES: usize = 4000;
+/// How long the settings wait after the last change before they are written.
+const SAVE_AFTER: Duration = Duration::from_millis(800);
+/// The search for ffmpeg is usually over in a moment: the window says it is searching only past this.
+pub const SETUP_QUIET: Duration = Duration::from_millis(400);
+
+/// The text size of the settings, held within what the window can show.
+pub fn zoom_of(set: &Settings) -> f32 {
+    set.zoom.filter(|z| z.is_finite()).unwrap_or(1.0).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end())
+}
+
+/// The smallest window the layout fits in at a text size, but never more than the screen holds.
+pub fn least_size(zoom: f32, screen: Option<gpui_kit::Size<Pixels>>) -> gpui_kit::Size<Pixels> {
+    let room = screen.map_or([f32::INFINITY; 2], |s| [s.width.as_f32() * 0.92, s.height.as_f32() * 0.92]);
+    size(px((MIN_SIZE[0] * zoom).min(room[0])), px((MIN_SIZE[1] * zoom).min(room[1])))
+}
+
+/// Whether a window differs from the size it was asked for by the room of the shadow and nothing else. Any other
+/// difference is the choice of the desktop, and stays.
+fn off_by_the_shadow(off: [f32; 2]) -> bool {
+    SHADOW > 0.0 && off.iter().all(|d| (d.abs() - SHADOW).abs() < 1.0) && off[0].signum() == off[1].signum()
+}
+
+type Screen = std::rc::Rc<dyn gpui_kit::PlatformDisplay>;
+
+/// The screen that has the middle of a window left at `pos`. On Windows, screens with different scales can both seem to
+/// have it: then the one that has more of the window.
+fn screen_with<T>(pos: [f32; 2], room: [f32; 2], screens: impl IntoIterator<Item = (T, Bounds<Pixels>)>) -> Option<T> {
+    let window = Bounds::new(point(px(pos[0]), px(pos[1])), size(px(room[0]), px(room[1])));
+    let mut best: Option<(T, f32)> = None;
+    for (screen, area) in screens.into_iter().filter(|(_, area)| area.contains(&window.center())) {
+        let shared = area.intersect(&window).size;
+        let shared = shared.width.as_f32() * shared.height.as_f32();
+        if best.as_ref().is_none_or(|(_, most)| shared > *most) {
+            best = Some((screen, shared));
+        }
+    }
+    best.map(|(screen, _)| screen)
+}
+
+/// The place the window was left at and the screen that has it; none when that screen is gone, or nothing is kept.
+fn kept_place(set: &Settings, cx: &gpui_kit::App) -> Option<([f32; 2], Screen)> {
+    let g = set.window.as_ref()?;
+    let pos = g.pos.filter(|p| p[0] > -10000.0 && p[1] > -10000.0 && p[0] < 20000.0 && p[1] < 20000.0)?;
+    let areas = cx.displays().into_iter().map(|d| {
+        let area = d.bounds() + platform::screen_corner(&*d);
+        (d, area)
+    });
+    Some((pos, screen_with(pos, g.size, areas)?))
+}
+
+/// The size the window opens with, as it is seen, and the smallest it can have.
+fn opening_size(set: &Settings, cx: &gpui_kit::App) -> ([f32; 2], [f32; 2]) {
+    let screen = kept_place(set, cx).map(|(_, screen)| screen).or_else(|| cx.primary_display());
+    let least = least_size(zoom_of(set), screen.map(|d| d.bounds().size));
+    let least = [least.width.as_f32(), least.height.as_f32()];
+    let want = set.window.as_ref().map_or(START_SIZE, |g| g.size);
+    ([want[0].max(least[0]), want[1].max(least[1])], least)
+}
+
+/// How the window opens: where and as large as it was left, or in the middle of the screen the first time and when the
+/// screen it was on is not there any more.
+pub fn window_options(set: &Settings, cx: &gpui_kit::App) -> gpui_kit::WindowOptions {
+    let (frame, least) = opening_size(set, cx);
+    let kept = set.window.as_ref();
+    let mut options = crate::skin::window_options("stiva", crate::strings::APP_NAME, frame, least, cx);
+    if let Some(g) = kept {
+        let mut bounds = options.window_bounds.map(|b| b.get_bounds()).unwrap_or_default();
+        if let Some((p, screen)) = kept_place(set, cx) {
+            // The place kept is the one of the frame; around it there is the shadow.
+            bounds.origin = point(px(p[0] - SHADOW / 2.0), px(p[1] - SHADOW / 2.0)) - platform::screen_corner(&*screen);
+            options.display_id = Some(screen.id());
+        }
+        options.window_bounds = Some(if g.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) });
+    }
+    options.icon = crate::icon::rgba().map(std::sync::Arc::new);
+    options
+}
 
 pub enum Msg {
     Tools(Result<Tools, String>),
@@ -211,10 +291,12 @@ pub enum Undo {
 /// How long the Undo line stays.
 pub const UNDO_FOR: Duration = Duration::from_secs(10);
 
-pub struct App {
-    pub ctx: egui::Context,
-    pub tx: Sender<Msg>,
-    rx: Receiver<Msg>,
+pub struct Stiva {
+    pub tx: UnboundedSender<Msg>,
+    /// Taken by the task that waits on it when the window opens.
+    rx: Option<UnboundedReceiver<Msg>>,
+    /// What only the window needs: fields, scroll positions, what is folded open.
+    pub parts: Parts,
     pub set: Settings,
     pub setup: Setup,
     pub caps: Option<Capabilities>,
@@ -243,8 +325,14 @@ pub struct App {
     pub quit_confirmed: bool,
     /// Stop was pressed: the question whether to throw away the unfinished file is open.
     pub confirm_stop: bool,
-    /// Height of the bars at the bottom in the last frame; the content above them gets the rest of the window.
-    pub bars_height: f32,
+    /// The window has the keyboard focus, so the user is looking at it.
+    pub focused: bool,
+    /// The window has the size it opens with: from here on, a new size is the user's and is worth keeping.
+    opened: bool,
+    /// The window closes when the step in hand is over.
+    leave: bool,
+    /// What there is to do before the program ends is done.
+    left: bool,
     /// When the search for ffmpeg began, so a quick one does not flash a card on the screen.
     pub setup_started: Instant,
     /// A line in amber under the settings, about something the program changed by itself.
@@ -266,8 +354,6 @@ pub struct App {
     /// When a job last joined the queue; the queue button glows for a moment after.
     pub queue_flash: Option<Instant>,
     geom: Option<WindowGeom>,
-    /// The text size the window was last sized for; the window follows it when it changes.
-    applied_zoom: Option<f32>,
     dirty: bool,
     last_save: Instant,
     /// Files named on the command line (Open with, Send to), opened as soon as ffmpeg is ready.
@@ -284,16 +370,15 @@ const MEDIA_EXTS: [&str; 24] = [
     "wav", "ogg", "opus", "wma", "mka",
 ];
 
-impl App {
-    pub fn new(ctx: egui::Context, mut set: Settings, open: Vec<PathBuf>) -> App {
-        let (tx, rx) = channel();
+impl Stiva {
+    pub fn new(mut set: Settings, open: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Stiva>) -> Stiva {
+        let (tx, rx) = unbounded();
         set.encode.normalize();
-        let mut app = App {
-            ctx,
+        let mut app = Stiva {
             tx,
-            rx,
+            rx: Some(rx),
+            parts: Parts::new(window, cx),
             geom: set.window.clone(),
-            applied_zoom: None,
             set,
             setup: Setup::Checking,
             caps: None,
@@ -321,7 +406,10 @@ impl App {
             confirm_quit: false,
             quit_confirmed: false,
             confirm_stop: false,
-            bars_height: 58.0,
+            focused: true,
+            opened: false,
+            leave: false,
+            left: false,
             setup_started: Instant::now(),
             note: None,
             refused: vec![],
@@ -356,8 +444,117 @@ impl App {
             app.apply_preset("Web 1080p");
             app.set.fresh = false;
         }
-        app.start_setup(false);
+        // The tests say what there is by themselves: nothing to look for on the machine, nothing to download.
+        if !cfg!(test) {
+            app.start_setup(false);
+        }
+        app.listen(window, cx);
+        app.settle_size(window, cx);
         app
+    }
+
+    /// Waits for what the threads report, for as long as the window is open.
+    fn listen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut rx) = self.rx.take() else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(first) = rx.next().await {
+                // Whatever else has come in the meantime goes with it, so many lines of a log cost one drawing.
+                let mut all = vec![first];
+                while let Ok(more) = rx.try_recv() {
+                    all.push(more);
+                }
+                let open = cx.update(|window, cx| {
+                    this.update(cx, |app, cx| {
+                        for m in all {
+                            app.take(m);
+                        }
+                        app.settle(window, cx);
+                    })
+                });
+                if !matches!(open, Ok(Ok(()))) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Ends every step that may have changed something: the taskbar, the next wake-up, the drawing.
+    pub fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_taskbar(window);
+        if self.leave {
+            self.leaving();
+            window.remove_window();
+            return;
+        }
+        self.parts.tick = self.next_wake().map(|wait| {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = cx.update(|window, cx| this.update(cx, |app, cx| app.tick(window, cx)));
+            })
+        });
+        cx.notify();
+    }
+
+    /// Looks after what depends on the time alone.
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tick_power();
+        self.expire_notices();
+        self.save_if_due(false);
+        self.settle(window, cx);
+    }
+
+    /// When the window has something to do next although nothing happens; `None` while it can rest.
+    fn next_wake(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let until = |at: Instant| at.saturating_duration_since(now) + Duration::from_millis(20);
+        let mut waits = vec![];
+        // The elapsed time goes on between two reports of ffmpeg.
+        if self.run.as_ref().is_some_and(|r| !r.is_paused()) {
+            waits.push(Duration::from_millis(500));
+        }
+        if self.power.is_some() {
+            waits.push(Duration::from_millis(250));
+        }
+        waits.extend(self.undo.as_ref().map(|(_, at)| until(*at)));
+        waits.extend(self.toast.as_ref().map(|t| until(t.until)));
+        waits.extend(self.parts.copied_at.map(|at| until(at + crate::view::COPIED_FOR)).filter(|w| *w > Duration::from_millis(20)));
+        if matches!(self.setup, Setup::Checking) && self.setup_started.elapsed() < SETUP_QUIET {
+            waits.push(until(self.setup_started + SETUP_QUIET));
+        }
+        if self.dirty {
+            waits.push(until(self.last_save + SAVE_AFTER));
+        }
+        waits.into_iter().min()
+    }
+
+    /// The window is closing or the program ends: keep the settings and leave nothing half done. The ways out cross, so
+    /// it comes here more than once and acts the first time.
+    pub fn leaving(&mut self) {
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
+        self.save_if_due(true);
+        self.shutdown();
+    }
+
+    /// Whether the window may close now. While a file is being encoded it asks first: ffmpeg must not be left running
+    /// without a window.
+    pub fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.run.is_some() && !self.quit_confirmed {
+            self.confirm_quit = true;
+            cx.notify();
+            return false;
+        }
+        self.leaving();
+        true
+    }
+
+    /// The user said yes to the question `may_close` asks.
+    pub fn quit(&mut self) {
+        self.quit_confirmed = true;
+        self.confirm_quit = false;
+        self.leave = true;
     }
 
     /// Finds ffmpeg, or downloads it. `force` downloads even when a copy is there.
@@ -369,7 +566,7 @@ impl App {
         {
             self.system_tools = deps::system();
         }
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let tx = self.tx.clone();
         let custom = self.set.ffmpeg_dir.clone();
         std::thread::spawn(move || {
             let found = if force { None } else { deps::locate(custom.as_deref()) };
@@ -386,21 +583,18 @@ impl App {
                             let version = deps::version(&t.ffmpeg);
                             (t, version)
                         });
-                        let _ = tx.send(Msg::Choose(system));
-                        ctx.request_repaint();
+                        let _ = tx.unbounded_send(Msg::Choose(system));
                         return;
                     }
-                    let _ = tx.send(Msg::Setup("Starting...".into(), None));
+                    let _ = tx.unbounded_send(Msg::Setup("Starting...".into(), None));
                     let fetched = deps::download(&mut |m, f| {
-                        let _ = tx.send(Msg::Setup(m.to_string(), f));
-                        ctx.request_repaint();
+                        let _ = tx.unbounded_send(Msg::Setup(m.to_string(), f));
                     });
                     // Offline with an older copy at hand: use it, and try again at the next start.
                     fetched.or_else(|e| old.ok_or(e))
                 }
             };
-            let _ = tx.send(Msg::Tools(result));
-            ctx.request_repaint();
+            let _ = tx.unbounded_send(Msg::Tools(result));
         });
     }
 
@@ -411,86 +605,83 @@ impl App {
         }
     }
 
-    /// Takes in everything the threads have reported since the last frame.
-    pub fn pump(&mut self) {
+    /// Takes in one thing the threads have reported.
+    fn take(&mut self, m: Msg) {
         if self.run.is_some() && matches!(self.src, Src::Empty) {
             if let Some(p) = self.debug_second.take() {
                 self.load_source(p);
             }
         }
-        while let Ok(m) = self.rx.try_recv() {
-            match m {
-                Msg::Setup(status, frac) => self.setup = Setup::Downloading { status, frac },
-                #[cfg(not(windows))]
-                Msg::Choose(system) => self.setup = Setup::Choose { system },
-                Msg::Tools(Ok(t)) => {
-                    let (tx, ctx, ff) = (self.tx.clone(), self.ctx.clone(), t.ffmpeg.clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Msg::Caps(Capabilities::probe(&ff)));
-                        ctx.request_repaint();
-                    });
-                    self.setup = Setup::Ready(t);
-                    let paths = std::mem::take(&mut self.pending_open);
-                    self.open_files(paths);
-                }
-                Msg::Tools(Err(e)) => self.setup = Setup::Failed(e),
-                Msg::Caps(Ok(c)) => {
-                    // A saved choice this ffmpeg or this PC cannot do (a graphics chip that is gone, say) gives way.
-                    let enc = &mut self.set.encode;
-                    if !enc.container.audio_only() && !c.has(enc.video_codec.encoder()) {
-                        enc.set_video_codec(VideoCodec::X264);
-                        enc.normalize();
-                        self.dirty = true;
-                    }
-                    if enc.bit_depth == 10 && !c.has_ten_bit(enc.video_codec.encoder()) {
-                        enc.bit_depth = 8;
-                        self.dirty = true;
-                    }
-                    if enc.rate != crate::model::RateMode::Quality && !c.has_bitrate(enc.video_codec) {
-                        enc.rate = crate::model::RateMode::Quality;
-                        enc.normalize();
-                        self.dirty = true;
-                    }
-                    // Which encoders passed their test, in 8 and 10 bit, and why the others did not.
-                    let logs = deps::data_dir().join("logs");
-                    let _ = std::fs::create_dir_all(&logs);
-                    let _ = std::fs::write(logs.join("encoders.txt"), c.report());
-                    self.caps = Some(c);
-                }
-                Msg::Caps(Err(_)) => {}
-                Msg::Picked(paths) => self.open_files(paths),
-                Msg::Batch(path, res, settings) => self.batch_arrived(path, res, *settings),
-                Msg::PresetImported(res) => match res {
-                    Ok(p) => self.take_imported(p),
-                    Err(e) => self.note = Some(e),
-                },
-                Msg::Said(text) => self.note = Some(text),
-                Msg::PickedFolder(p) => {
-                    self.set.dest_dir = Some(p);
-                    self.dirty = true;
-                }
-                Msg::PickedToolsDir(p) => {
-                    self.set.ffmpeg_dir = Some(p);
-                    self.dirty = true;
-                    self.start_setup(false);
-                }
-                Msg::Probed(path, res) => {
-                    if matches!(&self.src, Src::Scanning(p) if *p == path) {
-                        self.src = match res {
-                            Ok(info) => {
-                                if std::mem::take(&mut self.auto_encode) {
-                                    self.src = Src::Ready(Source::new(info));
-                                    self.encode();
-                                    continue;
-                                }
-                                Src::Ready(Source::new(info))
-                            }
-                            Err(e) => Src::Failed(path, e),
-                        };
-                    }
-                }
-                Msg::Enc(id, ev) => self.on_encode_event(id, ev),
+        match m {
+            Msg::Setup(status, frac) => self.setup = Setup::Downloading { status, frac },
+            #[cfg(not(windows))]
+            Msg::Choose(system) => self.setup = Setup::Choose { system },
+            Msg::Tools(Ok(t)) => {
+                let (tx, ff) = (self.tx.clone(), t.ffmpeg.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.unbounded_send(Msg::Caps(Capabilities::probe(&ff)));
+                });
+                self.setup = Setup::Ready(t);
+                let paths = std::mem::take(&mut self.pending_open);
+                self.open_files(paths);
             }
+            Msg::Tools(Err(e)) => self.setup = Setup::Failed(e),
+            Msg::Caps(Ok(c)) => {
+                // A saved choice this ffmpeg or this PC cannot do (a graphics chip that is gone, say) gives way.
+                let enc = &mut self.set.encode;
+                if !enc.container.audio_only() && !c.has(enc.video_codec.encoder()) {
+                    enc.set_video_codec(VideoCodec::X264);
+                    enc.normalize();
+                    self.dirty = true;
+                }
+                if enc.bit_depth == 10 && !c.has_ten_bit(enc.video_codec.encoder()) {
+                    enc.bit_depth = 8;
+                    self.dirty = true;
+                }
+                if enc.rate != crate::model::RateMode::Quality && !c.has_bitrate(enc.video_codec) {
+                    enc.rate = crate::model::RateMode::Quality;
+                    enc.normalize();
+                    self.dirty = true;
+                }
+                // Which encoders passed their test, in 8 and 10 bit, and why the others did not.
+                let logs = deps::data_dir().join("logs");
+                let _ = std::fs::create_dir_all(&logs);
+                let _ = std::fs::write(logs.join("encoders.txt"), c.report());
+                self.caps = Some(c);
+            }
+            Msg::Caps(Err(_)) => {}
+            Msg::Picked(paths) => self.open_files(paths),
+            Msg::Batch(path, res, settings) => self.batch_arrived(path, res, *settings),
+            Msg::PresetImported(res) => match res {
+                Ok(p) => self.take_imported(p),
+                Err(e) => self.note = Some(e),
+            },
+            Msg::Said(text) => self.note = Some(text),
+            Msg::PickedFolder(p) => {
+                self.set.dest_dir = Some(p);
+                self.dirty = true;
+            }
+            Msg::PickedToolsDir(p) => {
+                self.set.ffmpeg_dir = Some(p);
+                self.dirty = true;
+                self.start_setup(false);
+            }
+            Msg::Probed(path, res) => {
+                if matches!(&self.src, Src::Scanning(p) if *p == path) {
+                    self.src = match res {
+                        Ok(info) => {
+                            if std::mem::take(&mut self.auto_encode) {
+                                self.src = Src::Ready(Source::new(info));
+                                self.encode();
+                                return;
+                            }
+                            Src::Ready(Source::new(info))
+                        }
+                        Err(e) => Src::Failed(path, e),
+                    };
+                }
+            }
+            Msg::Enc(id, ev) => self.on_encode_event(id, ev),
         }
     }
 
@@ -548,7 +739,7 @@ impl App {
             return;
         }
         let power = self.when_done.grace().is_some();
-        if !power && !platform::focused(&self.ctx) {
+        if !power && !self.focused {
             let (title, text) = b.summary();
             platform::notify(&title, &text);
         }
@@ -562,10 +753,7 @@ impl App {
                     open_path(dir);
                 }
             }
-            WhenDone::CloseApp => {
-                self.quit_confirmed = true;
-                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            WhenDone::CloseApp => self.quit(),
             what @ (WhenDone::Sleep | WhenDone::Shutdown) => {
                 let wait = what.grace().unwrap_or_default();
                 self.power = Some(Power { what, at: Instant::now() + wait });
@@ -577,7 +765,6 @@ impl App {
     pub fn tick_power(&mut self) {
         let Some(p) = &self.power else { return };
         if Instant::now() < p.at {
-            self.ctx.request_repaint_after(Duration::from_millis(250));
             return;
         }
         let what = p.what;
@@ -598,7 +785,7 @@ impl App {
     }
 
     /// Puts the progress of the run on the taskbar button.
-    pub fn update_taskbar(&mut self, frame: &eframe::Frame) {
+    fn update_taskbar(&mut self, window: &Window) {
         let state = match &self.run {
             Some(run) => {
                 let fraction = run.progress.and_then(|p| p.fraction(run.job.span()));
@@ -606,32 +793,35 @@ impl App {
             }
             None => TaskbarState::None,
         };
-        self.taskbar.set(frame, state);
+        self.taskbar.set(window, state);
     }
 
-    pub fn open_picker(&self) {
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        std::thread::spawn(move || {
-            let pick = rfd::FileDialog::new().add_filter("Video and audio", &MEDIA_EXTS).add_filter("All files", &["*"]).pick_files();
-            if let Some(p) = pick.filter(|p| !p.is_empty()) {
-                let _ = tx.send(Msg::Picked(p));
-                ctx.request_repaint();
+    // The file dialogs are asked for on the main thread, where macOS wants them, and waited for without holding the window.
+
+    pub fn open_picker(&self, cx: &mut Context<Self>) {
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            let ask = rfd::AsyncFileDialog::new().add_filter("Video and audio", &MEDIA_EXTS).add_filter("All files", &["*"]);
+            let files = ask.pick_files().await.unwrap_or_default();
+            if !files.is_empty() {
+                let _ = tx.unbounded_send(Msg::Picked(files.iter().map(|f| f.path().to_path_buf()).collect()));
             }
-        });
+        })
+        .detach();
     }
 
-    pub fn pick_folder(&self, current: Option<PathBuf>, make: fn(PathBuf) -> Msg) {
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        std::thread::spawn(move || {
-            let mut d = rfd::FileDialog::new();
+    pub fn pick_folder(&self, current: Option<PathBuf>, make: fn(PathBuf) -> Msg, cx: &mut Context<Self>) {
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            let mut ask = rfd::AsyncFileDialog::new();
             if let Some(c) = current.filter(|c| c.is_dir()) {
-                d = d.set_directory(c);
+                ask = ask.set_directory(c);
             }
-            if let Some(p) = d.pick_folder() {
-                let _ = tx.send(make(p));
-                ctx.request_repaint();
+            if let Some(folder) = ask.pick_folder().await {
+                let _ = tx.unbounded_send(make(folder.path().to_path_buf()));
             }
-        });
+        })
+        .detach();
     }
 
     pub fn load_source(&mut self, path: PathBuf) {
@@ -640,11 +830,10 @@ impl App {
         };
         self.src = Src::Scanning(path.clone());
         self.last = None;
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let tx = self.tx.clone();
         std::thread::spawn(move || {
             let r = probe::run(&t.ffprobe, &path);
-            let _ = tx.send(Msg::Probed(path, r));
-            ctx.request_repaint();
+            let _ = tx.unbounded_send(Msg::Probed(path, r));
         });
     }
 
@@ -667,12 +856,11 @@ impl App {
         };
         let settings = self.set.encode.clone();
         self.refused.clear();
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let tx = self.tx.clone();
         std::thread::spawn(move || {
             for path in paths {
                 let r = probe::run(&t.ffprobe, &path);
-                let _ = tx.send(Msg::Batch(path, r, Box::new(settings.clone())));
-                ctx.request_repaint();
+                let _ = tx.unbounded_send(Msg::Batch(path, r, Box::new(settings.clone())));
             }
         });
     }
@@ -792,7 +980,7 @@ impl App {
         };
         let Some(item) = self.queue.get(id) else { return };
         let job = item.job.clone();
-        let refuse = |app: &mut App, why: String| {
+        let refuse = |app: &mut Stiva, why: String| {
             app.batch.failed_one();
             if let Some(item) = app.queue.get_mut(id) {
                 item.state = State::Failed(why.clone());
@@ -838,10 +1026,9 @@ impl App {
         let job = entry.job.clone();
         let id = self.next_run;
         self.next_run += 1;
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let tx = self.tx.clone();
         let handle = encode::start(job.clone(), tools.ffmpeg, move |e| {
-            let _ = tx.send(Msg::Enc(id, e));
-            ctx.request_repaint();
+            let _ = tx.unbounded_send(Msg::Enc(id, e));
         });
         self.last = None;
         self.queue_save();
@@ -1003,31 +1190,31 @@ impl App {
         }
     }
 
-    pub fn export_preset(&self) {
+    pub fn export_preset(&self, cx: &mut Context<Self>) {
         let name = self.set.preset.clone().unwrap_or_else(|| "My preset".into());
         let preset = Preset { name: name.clone(), settings: self.set.encode.clone() };
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        std::thread::spawn(move || {
-            let pick = rfd::FileDialog::new().add_filter("Stiva preset", &["json"]).set_file_name(presets::file_name(&name)).save_file();
-            if let Some(path) = pick {
-                let said = match presets::write_file(&path, &preset) {
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            let ask = rfd::AsyncFileDialog::new().add_filter("Stiva preset", &["json"]).set_file_name(presets::file_name(&name));
+            if let Some(file) = ask.save_file().await {
+                let said = match presets::write_file(file.path(), &preset) {
                     Ok(()) => "The preset was saved to the file.".to_string(),
                     Err(e) => format!("The preset could not be saved: {e}"),
                 };
-                let _ = tx.send(Msg::Said(said));
-                ctx.request_repaint();
+                let _ = tx.unbounded_send(Msg::Said(said));
             }
-        });
+        })
+        .detach();
     }
 
-    pub fn import_preset(&self) {
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        std::thread::spawn(move || {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Stiva preset", &["json"]).pick_file() {
-                let _ = tx.send(Msg::PresetImported(presets::read_file(&path)));
-                ctx.request_repaint();
+    pub fn import_preset(&self, cx: &mut Context<Self>) {
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            if let Some(file) = rfd::AsyncFileDialog::new().add_filter("Stiva preset", &["json"]).pick_file().await {
+                let _ = tx.unbounded_send(Msg::PresetImported(presets::read_file(file.path())));
             }
-        });
+        })
+        .detach();
     }
 
     /// A preset read from a file joins the user's own, under a free name, and is selected.
@@ -1054,37 +1241,81 @@ impl App {
         self.tools().is_some() && self.run.is_none() && (matches!(self.src, Src::Ready(_)) || self.queue.waiting() > 0)
     }
 
-    /// Files dropped on the window: one is opened to be set up, several go into the queue.
-    pub fn accept_drops(&mut self, ctx: &egui::Context) {
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+    /// Files dropped on the window or pasted into it: one is opened to be set up, several go into the queue.
+    pub fn accept_files(&mut self, files: Vec<PathBuf>) {
         if self.tools().is_none() {
             return;
         }
-        self.open_files(dropped.into_iter().filter(|p| p.is_file()).collect());
+        self.open_files(files.into_iter().filter(|p| p.is_file()).collect());
+    }
+
+    /// Brings the window to the size it was asked for, as soon as it is drawn. The size the system hears has the shadow
+    /// in it on some desktops and not on others: left alone, the window would grow or shrink by that at every run.
+    fn settle_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (want, _) = opening_size(&self.set, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            // The first drawing can take a while, and only then the desktop hears about the shadow; its answer takes a
+            // moment more.
+            let (mut drawn, mut tries) = (0, 0);
+            while drawn < 5 && tries < 200 {
+                cx.background_executor().timer(Duration::from_millis(80)).await;
+                tries += 1;
+                let look = |window: &mut Window, _: &mut gpui_kit::App| {
+                    use gpui_kit::Decorations;
+                    let decorations = window.window_decorations();
+                    if window.client_inset().is_none() && !matches!(decorations, Decorations::Server) {
+                        return false;
+                    }
+                    let tiled = matches!(decorations, Decorations::Client { tiling } if tiling.is_tiled());
+                    if !tiled && !window.is_maximized() && !window.is_fullscreen() {
+                        let (outer, inner) = (window.bounds().size, window.inner_window_bounds().get_bounds().size);
+                        let off = [want[0] - inner.width.as_f32(), want[1] - inner.height.as_f32()];
+                        if off_by_the_shadow(off) {
+                            window.resize(size(outer.width + px(off[0]), outer.height + px(off[1])));
+                        }
+                    }
+                    true
+                };
+                match cx.update(look) {
+                    Ok(true) => drawn += 1,
+                    Ok(false) => {}
+                    Err(_) => return,
+                }
+            }
+            let _ = cx.update(|window, cx| {
+                this.update(cx, |app, cx| {
+                    app.opened = true;
+                    app.track_window(window, cx);
+                    app.settle(window, cx);
+                })
+            });
+        })
+        .detach();
     }
 
     /// Remembers where the window is, so the next run opens it there.
-    pub fn track_window(&mut self, ctx: &egui::Context) {
-        let (inner, outer, maximized, minimized) = ctx.input(|i| {
-            let v = i.viewport();
-            (v.inner_rect, v.outer_rect, v.maximized.unwrap_or(false), v.minimized.unwrap_or(false))
-        });
-        if minimized {
+    pub fn track_window(&mut self, window: &Window, cx: &gpui_kit::App) {
+        if !self.opened {
             return;
         }
         let mut g = self.geom.clone().unwrap_or(WindowGeom { pos: None, size: START_SIZE, maximized: false });
-        g.maximized = maximized;
-        if !maximized {
-            // The rectangles are in points of the text size in use; the file keeps them at the normal size, which
-            // is what the window is opened with.
-            let z = ctx.zoom_factor();
-            if let Some(r) = inner {
-                g.size = [r.width() * z, r.height() * z];
+        g.maximized = window.is_maximized();
+        if !g.maximized {
+            // The visible frame, without the room GPUI keeps around it for the shadow on Linux.
+            let WindowBounds::Windowed(b) = window.inner_window_bounds() else { return };
+            let (at, room) = ([b.origin.x.as_f32(), b.origin.y.as_f32()], [b.size.width.as_f32(), b.size.height.as_f32()]);
+            // A minimised window is parked far outside the screen, and has no size worth keeping.
+            if at[0] <= -10000.0 || at[1] <= -10000.0 || room[0] < 100.0 || room[1] < 100.0 {
+                return;
             }
-            if let Some(r) = outer {
-                if r.min.x > -10000.0 && r.min.y > -10000.0 {
-                    g.pos = Some([r.min.x * z, r.min.y * z]);
-                }
+            g.size = room;
+            // Wayland does not tell a window where it is. Where the desktop draws the frame there is no shadow, but the
+            // next run opens the window as if there was: that is made up for here, or the window would wander.
+            if cx.compositor_name() != "Wayland" {
+                let bare = matches!(window.window_decorations(), gpui_kit::Decorations::Server);
+                let corner = window.display(cx).map(|d| platform::screen_corner(&*d)).unwrap_or_default();
+                let at = [at[0] + corner.x.as_f32(), at[1] + corner.y.as_f32()];
+                g.pos = Some(if bare { at.map(|side| side + SHADOW / 2.0) } else { at });
             }
         }
         if self.geom.as_ref() != Some(&g) {
@@ -1093,41 +1324,35 @@ impl App {
         }
     }
 
-    /// Keeps the text size within its range, remembers it, and makes the window large enough for it: the layout
-    /// needs the same room in points however large the points are, so the window grows with the text.
-    pub fn follow_zoom(&mut self, ctx: &egui::Context) {
-        let mut z = ctx.zoom_factor();
-        if !ZOOM_RANGE.contains(&z) {
-            z = z.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-            ctx.set_zoom_factor(z);
-        }
-        if self.applied_zoom == Some(z) {
+    /// The text size in use, 1.0 for the normal one.
+    pub fn zoom(&self) -> f32 {
+        zoom_of(&self.set)
+    }
+
+    /// Changes the text size, remembers it, and makes the window large enough for it: the layout needs the same room
+    /// in points however large the points are, so the window grows with the text.
+    pub fn set_zoom(&mut self, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
+        // Steps of a tenth, as the shortcuts of other programs do.
+        let zoom = ((zoom * 10.0).round() / 10.0).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        if (zoom - self.zoom()).abs() < 0.001 {
             return;
         }
-        let first = self.applied_zoom.is_none();
-        self.applied_zoom = Some(z);
-        if !first {
-            self.set.zoom = Some(z);
-            self.dirty = true;
-            // The file is written a moment after the last change, and nothing else may wake the window to do it.
-            ctx.request_repaint_after(Duration::from_millis(900));
-        }
-        let (inner, monitor, maximized) =
-            ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size, i.viewport().maximized.unwrap_or(false)));
-        // Never ask for more than the screen holds.
-        let room = monitor.map_or(egui::vec2(f32::INFINITY, f32::INFINITY), |m| m * 0.92);
-        let min = egui::vec2(MIN_SIZE[0].min(room.x), MIN_SIZE[1].min(room.y));
-        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(min));
-        if let Some(r) = inner {
-            if !maximized && (r.width() < min.x || r.height() < min.y) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(r.width().max(min.x), r.height().max(min.y))));
+        self.set.zoom = Some(zoom);
+        self.dirty = true;
+        crate::skin::apply(zoom, cx);
+        if !window.is_maximized() && !window.is_fullscreen() {
+            let min = least_size(zoom, window.display(cx).map(|d| d.bounds().size));
+            let (outer, inner) = (window.bounds().size, window.inner_window_bounds().get_bounds().size);
+            let wanted = size(inner.width.max(min.width), inner.height.max(min.height));
+            if wanted != inner {
+                window.resize(size(wanted.width + outer.width - inner.width, wanted.height + outer.height - inner.height));
             }
         }
     }
 
     /// Writes the settings a moment after the last change, not on every step of a slider.
     pub fn save_if_due(&mut self, force: bool) {
-        if self.dirty && (force || self.last_save.elapsed() > Duration::from_millis(800)) {
+        if self.dirty && (force || self.last_save.elapsed() > SAVE_AFTER) {
             self.set.window = self.geom.clone();
             self.set.save();
             self.dirty = false;
@@ -1170,10 +1395,9 @@ impl App {
         self.set.ffmpeg_dir.as_deref().and_then(|d| deps::locate(Some(d))).is_some_and(|t| self.tools() == Some(&t))
     }
 
-    /// Keeps what was taken away for a few seconds, and asks for a repaint when they are over.
+    /// Keeps what was taken away for a few seconds.
     fn keep_for_undo(&mut self, what: Undo) {
         self.undo = Some((what, Instant::now() + UNDO_FOR));
-        self.ctx.request_repaint_after(UNDO_FOR + Duration::from_millis(50));
     }
 
     /// Drops the undo and the toast once their time is up.
@@ -1189,20 +1413,18 @@ impl App {
 
     pub fn toast(&mut self, title: &str, detail: &str, warn: bool, view_queue: bool) {
         self.toast = Some(Toast { title: title.into(), detail: detail.into(), warn, view_queue, until: Instant::now() + TOAST_FOR });
-        self.ctx.request_repaint_after(TOAST_FOR + Duration::from_millis(50));
     }
 
     /// Makes the queue button glow, so the eye finds where the job went.
     pub fn flash_queue(&mut self) {
         self.queue_flash = Some(Instant::now());
-        self.ctx.request_repaint();
     }
 
-    /// How much the queue button glows now, from 1 down to 0.
-    pub fn flash_level(&self) -> f32 {
+    /// How much the queue button glows now, from 1 down to 0. `still` is for a system that asks for less motion: the
+    /// toast says it was added, the glow is only for those who can stand it.
+    pub fn flash_level(&self, still: bool) -> f32 {
         let Some(at) = self.queue_flash else { return 0.0 };
-        // The toast says it was added; the glow is only for those who can stand it.
-        if crate::ui::reduced_motion() {
+        if still {
             return 0.0;
         }
         let t = at.elapsed().as_secs_f32() / FLASH_FOR.as_secs_f32();
@@ -1333,6 +1555,32 @@ pub fn container_note(c: Container) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_goes_back_to_the_screen_it_was_on() {
+        let area = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let two = [("main", area(0.0, 0.0, 1920.0, 1080.0)), ("left", area(-1280.0, 200.0, 1280.0, 1024.0))];
+        assert_eq!(screen_with([400.0, 100.0], START_SIZE, two), Some("main"));
+        assert_eq!(screen_with([-1200.0, 300.0], START_SIZE, two), Some("left"));
+        // Most of it is on the left, and a corner on the main one.
+        assert_eq!(screen_with([-700.0, 250.0], START_SIZE, two), Some("left"));
+        assert_eq!(screen_with([2500.0, 100.0], START_SIZE, two), None, "that screen was unplugged");
+        // The second is twice as sharp, and its points start again from the middle of the first.
+        let mixed = [("main", area(0.0, 0.0, 1920.0, 1080.0)), ("sharp", area(960.0, 0.0, 1920.0, 1080.0))];
+        assert_eq!(screen_with([1200.0, 100.0], START_SIZE, mixed), Some("sharp"));
+        assert_eq!(screen_with([500.0, 100.0], START_SIZE, mixed), Some("main"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn only_the_room_of_the_shadow_is_given_back() {
+        assert!(off_by_the_shadow([SHADOW, SHADOW]));
+        assert!(off_by_the_shadow([-SHADOW, -SHADOW]));
+        // The desktop, or whoever holds the mouse, chose this size.
+        for off in [[0.0, 0.0], [SHADOW, 0.0], [SHADOW, -SHADOW], [120.0, 60.0]] {
+            assert!(!off_by_the_shadow(off), "{off:?}");
+        }
+    }
 
     fn src(duration: Option<f64>) -> Source {
         Source::new(SourceInfo { duration, audio: vec![Default::default(), Default::default()], ..Default::default() })

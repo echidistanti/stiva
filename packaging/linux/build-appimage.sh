@@ -4,8 +4,9 @@
 #   packaging/linux/build-appimage.sh <version> [binary] [output folder]
 #
 # The binary is target/release/stiva and the output folder is dist/ unless said otherwise. Nothing is bundled
-# but the program: it needs no libraries of its own (the window, the graphics and D-Bus are found on the system
-# when it starts), and ffmpeg is not shipped, Stiva asks for it on the first run.
+# but the program: what it needs (libxcb, libxkbcommon and libxkbcommon-x11, the driver for Vulkan or OpenGL, D-Bus) is
+# part of a desktop, and a copy of the keyboard library older than the system's could not read its layouts. ffmpeg is
+# not shipped either, Stiva asks for it on the first run.
 #
 # The AppImage carries its update information, so Gear Lever, AppImageUpdate and the like can tell that a newer
 # release exists and fetch only what changed: "gh-releases-zsync" names the GitHub releases of this repository and
