@@ -106,7 +106,7 @@ No accounts, no telemetry, no update check. The only network request is the ffmp
 
 ## What I have tested
 
-**The window is new after 0.5.0.** It moved from one library (egui) to another (GPUI), with the same layout and the same functions; what does the work (ffmpeg, the queue, the presets, the settings) did not change. So far only automatic runs have used the new window: CI builds it for the three systems and starts it on Linux and macOS, and on Linux it was photographed screen by screen beside the old one, and given two videos dragged from another window in a real Wayland session (sway, without a monitor). Nobody has used it yet on a real desktop, and on Windows it has only been built. What follows was tried with the window of 0.5.0 and earlier.
+**The window is new in 0.6.0.** It moved from one library (egui) to another (GPUI), with the same layout and the same functions; what does the work (ffmpeg, the queue, the presets, the settings) did not change. The new window has been tested by automatic runs: CI builds it for the three systems and starts it on Linux and macOS, and on Linux it was photographed screen by screen beside the old one, and given two videos dragged from another window in a real Wayland session (sway, without a monitor). On Windows the automated tests ran and the window was opened and closed. What follows was tried with the window of 0.5.0 and earlier.
 
 I use Stiva on my own Windows 11 computer (AMD Ryzen, Radeon graphics) and have tried there: the first start and ffmpeg download, presets, the queue, pause and stop, 8-bit and 10-bit with x264, x265, SVT-AV1 and VP9, filters, bitrate, target size, two passes, subtitles, the notification, taskbar progress, every *When done* choice, the installer, and the **AMD AMF** encoders.
 
@@ -137,8 +137,8 @@ A recent stable Rust; the releases use the newest. On Windows also the Windows S
 cargo run                                              # debug build, Windows or Linux
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
-packaging/linux/build-appimage.sh 0.5.0                # on Linux, after cargo build --release: dist/stiva-0.5.0-linux-x86_64.AppImage
-packaging/macos/build-app.sh 0.5.0                     # on macOS, after cargo build --release: dist/stiva-0.5.0-macos-arm64.zip
+packaging/linux/build-appimage.sh 0.6.0                # on Linux, after cargo build --release: dist/stiva-0.6.0-linux-x86_64.AppImage
+packaging/macos/build-app.sh 0.6.0                     # on macOS, after cargo build --release: dist/stiva-0.6.0-macos-arm64.zip
 ```
 
 Without ffmpeg, the tests that encode skip themselves. On Linux the window needs a few development packages to build; on Debian and Ubuntu:
