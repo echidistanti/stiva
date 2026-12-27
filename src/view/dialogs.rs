@@ -6,12 +6,12 @@ use super::{Action, on};
 use crate::after::WhenDone;
 use crate::app::Stiva;
 use crate::controls::{amber, button, muted, only_if, strong};
-use crate::skin::{Kind, LINE, PANEL, T_TITLE, col, u};
+use crate::skin::{Kind, LINE, PANEL, T_TITLE, col, drop_zone, u};
 use crate::strings as s;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, BoxShadow, Context, Div, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, BoxShadow, Context, Div, Role, SharedString, Stateful, Window, div, px};
 
 /// The questions there can be, the one in front last.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -81,7 +81,7 @@ impl Stiva {
         }
     }
 
-    pub(super) fn questions(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn questions(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let q = self.question()?;
         let (width, title, body, answers) = self.question_parts(q, cx)?;
         let sheet = v_flex()
@@ -99,7 +99,8 @@ impl Stiva {
             .children(body)
             .child(h_flex().pt(u(18.0)).gap(u(8.0)).children(answers));
         Some(
-            div()
+            // Files are taken while a question is open too, as they are everywhere else.
+            drop_zone(div().id("over-the-window"), super::dropped(cx))
                 .absolute()
                 .inset_0()
                 .occlude()

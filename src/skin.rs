@@ -17,9 +17,10 @@ pub use gpui_kit::base::A11yDisabledExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, ClickEvent, ClipboardEntry, Decorations, DefiniteLength, Div,
-    ElementId, ExternalPaths, Hsla, MouseButton, PathBuilder, Pixels, Point, Rems, Role, SharedString, Stateful, Window,
+    ElementId, Empty, ExternalPaths, Hsla, MouseButton, PathBuilder, Pixels, Point, Rems, Role, SharedString, Stateful, TextRun, Window,
     WindowBounds, WindowControlArea, WindowDecorations, WindowOptions, canvas, div, font, point, px, relative, rems, rgb, size,
 };
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -642,6 +643,38 @@ pub fn combo(
             })
         })
         .into_any_element()
+}
+
+/// For a text that `.truncate()` may cut: `whole`, drawn at `text_size`, shows under the pointer when it did not fit.
+pub fn whole_on_hover(
+    el: Div,
+    id: impl Into<ElementId>,
+    whole: impl Into<SharedString>,
+    text_size: f32,
+) -> Stateful<Div> {
+    let whole: SharedString = whole.into();
+    let room = Rc::new(Cell::new(px(0.0)));
+    let seen = room.clone();
+    el.relative()
+        .id(id)
+        .child(canvas(move |b, _, _| seen.set(b.size.width), |_, _, _, _| {}).absolute().inset_0())
+        .tooltip(move |window, cx| {
+            let line = SharedString::from(whole.replace(['\n', '\r'], " "));
+            let run = TextRun {
+                len: line.len(),
+                font: font(cx.theme().font_family.clone()),
+                color: col(TEXT),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let size = u(text_size).to_pixels(window.rem_size());
+            let needed = window.text_system().shape_line(line, size, &[run], None).width();
+            if needed <= room.get() + px(0.5) {
+                return cx.new(|_| Empty).into();
+            }
+            Tooltip::new(whole.clone()).max_w(u(512.0)).text_size(u(T_BODY)).build(window, cx)
+        })
 }
 
 const DROP_GROUP: &str = "drop-files";

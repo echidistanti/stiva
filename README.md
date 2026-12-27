@@ -131,7 +131,7 @@ More than a hundred automated tests run on Linux, including real ffmpeg encodes 
 
 ## Building from source
 
-A recent stable Rust; the releases use the newest. On Windows also the Windows SDK, whose `fxc.exe` compiles the shaders of the window, so the exe has to be built on Windows. On macOS the Metal tools of Xcode, for the same reason.
+A recent stable Rust; the releases use the newest. On Windows also the Windows SDK, whose `fxc.exe` compiles the shaders of the window, so the exe has to be built on Windows. On macOS the command line tools (`xcode-select --install`) are enough, without Xcode: there the shaders are compiled when the program starts.
 
 ```sh
 cargo run                                              # debug build, Windows or Linux

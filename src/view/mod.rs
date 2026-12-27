@@ -19,7 +19,7 @@ use crate::skin::{self, BG, T_BODY, TEXT, col, u};
 use crate::strings as s;
 use gpui_kit::component::{
     TitleBar, h_flex,
-    input::{InputEvent, InputState},
+    input::{Copy, Cut, InputEvent, InputState, Paste},
     scroll::ScrollableElement as _,
     slider::{SliderEvent, SliderState},
     v_flex, window_paddings,
@@ -45,7 +45,7 @@ const MARGIN: f32 = 16.0;
 const TITLE: f32 = 34.0;
 const TOP_BAR: f32 = 61.0;
 
-actions!(stiva, [OpenFiles, EncodeNow, ToggleOptions, PasteFiles, Larger, Smaller, NormalSize, Dismiss]);
+actions!(stiva, [OpenFiles, EncodeNow, ToggleOptions, PasteFiles, Larger, Smaller, NormalSize, Dismiss, StepUp, StepDown]);
 
 /// A key together with Ctrl on Windows and Linux, with Command on macOS.
 macro_rules! main_key {
@@ -54,7 +54,7 @@ macro_rules! main_key {
     };
 }
 
-/// The shortcuts. A field that has the focus takes what it uses first: Ctrl+V, Escape.
+/// The shortcuts, bound after the ones of the library. A field that has the focus takes what it uses first: Ctrl+V, Escape.
 fn keys() -> Vec<KeyBinding> {
     let here = Some("Stiva");
     vec![
@@ -69,6 +69,13 @@ fn keys() -> Vec<KeyBinding> {
         KeyBinding::new(main_key!("-"), Smaller, here),
         KeyBinding::new(main_key!("0"), NormalSize, here),
         KeyBinding::new("escape", Dismiss, here),
+        // A number being typed goes up and down by one step.
+        KeyBinding::new("up", StepUp, Some("Number > Input")),
+        KeyBinding::new("down", StepDown, Some("Number > Input")),
+        // The fields have these already, but a menu shows the last key bound to an action, and that would be Shift+Insert.
+        KeyBinding::new(main_key!("x"), Cut, Some("Input")),
+        KeyBinding::new(main_key!("c"), Copy, Some("Input")),
+        KeyBinding::new(main_key!("v"), Paste, Some("Input")),
     ]
 }
 
@@ -171,9 +178,13 @@ pub struct Parts {
     /// The field that stands in for a number while it is typed, and which number that is.
     pub typing: Entity<InputState>,
     pub number: Option<Num>,
+    /// The focus of each number, in the order of `Num::ALL`: reached with Tab, it opens to be typed.
+    boxes: Vec<FocusHandle>,
+    /// What the settings said for the first four fields when they were compared last.
+    told: [String; 4],
     /// The field that had the keyboard when the window was drawn last.
     lit: Option<EntityId>,
-    /// The number being dragged, its value and the place of the pointer when that began.
+    /// The number being dragged, its value before it is rounded and the place of the pointer, as they were last.
     drag: Option<(Num, f64, Pixels)>,
     pub quality: Entity<SliderState>,
     pub grain: Entity<SliderState>,
@@ -259,6 +270,21 @@ impl Parts {
             app.focused = window.is_window_active();
             cx.notify();
         }));
+        let boxes: Vec<_> = Num::ALL.iter().map(|_| cx.focus_handle()).collect();
+        for (num, focus) in Num::ALL.into_iter().zip(&boxes) {
+            subs.push(cx.on_focus(focus, window, move |app, window, cx| {
+                if window.last_input_was_keyboard() {
+                    app.type_number(num, window, cx);
+                }
+            }));
+        }
+        // Whatever ends the program: the system closing the session or the Dock, with the window still there, or the
+        // window going away without a question. `leaving` does its work once.
+        subs.push(cx.on_app_quit(|app, _| {
+            app.leaving();
+            async {}
+        }));
+        subs.push(cx.on_release(|app, _| app.leaving()));
         // What had the keyboard is gone from the window: the shortcuts keep working.
         subs.push(cx.on_focus_lost(window, |app, window, cx| app.parts.focus.clone().focus(window, cx)));
         let focus = cx.focus_handle();
@@ -274,6 +300,8 @@ impl Parts {
             preset_name,
             typing,
             number: None,
+            boxes,
+            told: Default::default(),
             lit: None,
             drag: None,
             quality,
@@ -308,6 +336,13 @@ impl Parts {
     }
 }
 
+/// Whether the text of a field gives way to `want`, what the settings say; `told` is what they said the time before. The
+/// one being typed in is ahead of them while an accent is on its way, and changes only when they did.
+fn stale(shown: &str, want: &str, told: &str, typed: bool) -> bool {
+    // The settings drop the spaces around a filter; the field keeps them while it is typed.
+    shown.trim() != want.trim() && (!typed || want != told)
+}
+
 /// The size of the window as it is seen, in points of the text size in use.
 #[derive(Clone, Copy)]
 struct Frame {
@@ -340,6 +375,18 @@ fn on(cx: &Context<Stiva>, make: impl Fn() -> Action + 'static) -> impl Fn(&Clic
         cx.stop_propagation();
         app.act(make(), window, cx);
     })
+}
+
+/// What happens to the files let go on the window, or on something that lies over it.
+fn dropped(cx: &Context<Stiva>) -> impl Fn(Vec<PathBuf>, &mut Window, &mut App) + 'static {
+    let app = cx.weak_entity();
+    move |files, window, cx| {
+        let _ = app.update(cx, |app, cx| {
+            app.parts.files_over = false;
+            app.accept_files(files);
+            app.settle(window, cx);
+        });
+    }
 }
 
 /// The same for one line of a list: `make` gets its place.
@@ -620,13 +667,15 @@ impl Stiva {
             (&self.parts.extra, enc.extra_video.clone()),
             (&self.parts.filter, enc.filters.custom.clone()),
         ];
-        for (field, want) in texts {
+        let typing = self.parts.typing_in(window, cx);
+        for ((field, want), told) in texts.into_iter().zip(&mut self.parts.told) {
+            let typed = typing == Some(field.entity_id());
             field.update(cx, |field, cx| {
-                // The settings drop the spaces around a filter; the field keeps them while it is typed.
-                if field.value().trim() != want.trim() {
-                    field.set_value(want, window, cx);
+                if stale(&field.value(), &want, told, typed) {
+                    field.set_value(want.clone(), window, cx);
                 }
             });
+            *told = want;
         }
         self.parts.end.update(cx, |field, cx| {
             if field.presentation().placeholder().as_ref() != length {
@@ -696,6 +745,10 @@ impl Render for Stiva {
         self.parts.files_over &= cx.has_active_drag();
         self.focus_question(window, cx);
         self.parts.lit = self.parts.typing_in(window, cx);
+        // The field stands in for a number only while it has the keyboard.
+        if self.parts.lit != Some(self.parts.typing.entity_id()) {
+            self.parts.number = None;
+        }
         let frame = Frame::of(window, self.zoom());
         let ready = self.tools().is_some();
 
@@ -773,22 +826,9 @@ impl Render for Stiva {
             .children(bars)
             .children(options)
             .children(questions);
-        let me = cx.weak_entity();
-        skin::drop_zone(root, move |files, window, cx| {
-            let _ = me.update(cx, |app, cx| {
-                app.parts.files_over = false;
-                app.accept_files(files);
-                app.settle(window, cx);
-            });
-        })
+        skin::drop_zone(root, dropped(cx))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn every_shortcut_is_one_the_library_can_read() {
-        // A key it cannot read ends the program as it starts.
-        assert_eq!(super::keys().len(), 10);
-    }
-}
+mod tests;

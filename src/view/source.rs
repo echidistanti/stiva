@@ -6,7 +6,7 @@ use crate::brand::ACCENT;
 use crate::controls::{button, card, check, close, edge, empty_icon, fold, folded, level, muted, say, strong, whole};
 use crate::model::Container;
 use crate::probe::{AudioTrack, SourceInfo, SubTrack, channel_name, human_bitrate, human_duration, human_size};
-use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_HEADING, T_TITLE, col, u};
+use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_HEADING, T_TITLE, col, u, whole_on_hover};
 use crate::strings as s;
 use gpui_kit::component::{Sizable as _, h_flex, spinner::Spinner, v_flex};
 use gpui_kit::prelude::*;
@@ -151,6 +151,7 @@ impl Stiva {
     fn source_details(&self, src: &Source, wide: bool, cx: &Context<Self>) -> Div {
         let info = &src.info;
         let gap = if wide { 12.0 } else { 8.0 };
+        let (name, path) = (file_name(&info.path), info.path.display().to_string());
         let head = h_flex()
             .items_start()
             .gap(u(gap))
@@ -160,8 +161,8 @@ impl Stiva {
                     .flex_1()
                     .min_w_0()
                     .gap(u(2.0))
-                    .child(strong(file_name(&info.path), T_TITLE).truncate())
-                    .child(muted(info.path.display().to_string()).truncate()),
+                    .child(whole_on_hover(div().child(strong(name.clone(), T_TITLE).truncate()), "source-name", name, T_TITLE))
+                    .child(whole_on_hover(div().child(muted(path.clone()).truncate()), "source-path", path, T_CAPTION)),
             )
             .child(close("close-source", s::CLOSE_SOURCE).on_click(on(cx, || Action::CloseSource)));
         let sound_only = info.video.is_none() && !self.set.encode.container.audio_only() && !info.audio.is_empty();

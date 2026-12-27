@@ -30,6 +30,18 @@ if want finished; then
     scene finished 1100 760 -- "$videos/Song.flac"; click 77 268; combo Return; sleep 6; shot finished
     click 154 64; shot finished-file
     click 45 675; shot finished-log
+    at 40 598; xdotool mousedown 1; at 200 612; at 300 640; xdotool mouseup 1; raw log-selected
+fi
+if want hints; then
+    long="$videos/A name that is much longer than the card beside the settings can ever show 1080p.mp4"
+    cp "$H1" "$long"
+    scene hints 1100 1000 customize -- "$long"
+    at 150 137; raw hint-name 1.5
+    at 150 160; raw hint-path 1.5
+    at 200 965; raw hint-destination 1.5
+    click 480 552; click 660 866; xdotool type -- "-x 1"; at 660 866; xdotool click 3; raw field-menu; xdotool key Escape; sleep 0.5
+    click 700 742; xdotool key shift+Tab; sleep 0.3; xdotool key Tab; raw number-tab
+    xdotool key 3; xdotool key 0; xdotool key Up; raw number-typed
 fi
 if want options; then scene options 1100 760 -- "$H1"; click 1043 64; shot options; fi
 if want customize; then
@@ -51,6 +63,7 @@ if want mine; then scene mine 1100 1100 customize mine -- "$H1"; shot mine
 fi
 if want min; then
     scene min 900 600 -- "$H1"; shot min
+    at 150 137; raw hint-none 1.5
     click 104 228; shot min-tracks
     click 230 64; shot min-queue
 fi

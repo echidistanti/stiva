@@ -4,7 +4,7 @@ use super::{Action, TITLE, on};
 use crate::app::{Page, Stiva};
 use crate::controls::{ROW, Tabs, button, choice, chosen, muted, only_if, pick, tab, tip};
 use crate::settings::OnExists;
-use crate::skin::{CARD, Kind, LINE, PANEL, col, u};
+use crate::skin::{CARD, Kind, LINE, PANEL, col, drop_zone, u};
 use crate::strings as s;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -74,8 +74,8 @@ impl Stiva {
             .child(button("larger", s::OPT_LARGER, Kind::Soft, cx).on_click(on(cx, move || Action::Zoom(zoom + 0.1))))
             .child(button("normal", s::OPT_TEXT_NORMAL, Kind::Soft, cx).on_click(on(cx, || Action::Zoom(1.0))))
             .child(muted(format!("{}%", (zoom * 100.0).round() as u32)));
-        div()
-            .id("options-panel")
+        // It hides what is under it from the pointer, so it takes the files let go on it by itself.
+        drop_zone(div().id("options-panel"), super::dropped(cx))
             .absolute()
             .top(u(TITLE + 62.0))
             .right(u(16.0))

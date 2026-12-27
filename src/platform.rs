@@ -5,7 +5,7 @@
 //! be no favour.
 
 use crate::after::TaskbarState;
-use gpui_kit::Window;
+use gpui_kit::{Pixels, PlatformDisplay, Point, Window};
 
 /// Shows a notification under Stiva's own name. Fire and forget: if the system will not show it, nothing happens.
 pub fn notify(title: &str, body: &str) {
@@ -64,6 +64,36 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What to add to a place GPUI gives on this screen to have it from the corner of the main one. On macOS GPUI counts
+/// from the corner of the screen the window is on, elsewhere from the main one already.
+#[cfg(not(target_os = "macos"))]
+pub fn screen_corner(_: &dyn PlatformDisplay) -> Point<Pixels> {
+    Point::default()
+}
+
+#[cfg(target_os = "macos")]
+pub fn screen_corner(screen: &dyn PlatformDisplay) -> Point<Pixels> {
+    #[repr(C)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGDisplayBounds(display: u32) -> Rect;
+    }
+    // SAFETY: a plain question about a display number, which is what GPUI's id is on macOS; one that is gone gives an
+    // empty rectangle. `Rect` has the four doubles of a `CGRect`.
+    let area = unsafe { CGDisplayBounds(u64::from(screen.id()) as u32) };
+    if area.width > 0.0 && area.height > 0.0 {
+        gpui_kit::point(gpui_kit::px(area.x as f32), gpui_kit::px(area.y as f32))
+    } else {
+        Point::default()
+    }
 }
 
 /// The progress shown on Stiva's button in the taskbar.

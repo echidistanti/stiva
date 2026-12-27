@@ -1,5 +1,7 @@
-//! The numbers of the settings, as boxes that are dragged to the side to change them, or clicked to type.
+//! The numbers of the settings, as boxes that are dragged to the side to change them, or clicked or reached with Tab to
+//! type.
 
+use super::{StepDown, StepUp};
 use crate::app::Stiva;
 use crate::controls::press;
 use crate::filters::{Crop, MAX_MARGIN};
@@ -8,9 +10,7 @@ use crate::skin::{EDGE, FIELD, HOVER, MUTED, T_BODY, TEXT, col, u};
 use crate::strings as s;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    AnyElement, Context, CursorStyle, DragMoveEvent, Empty, Entity, KeyDownEvent, MouseButton, MouseDownEvent, Role, Window, px,
-};
+use gpui_kit::{AnyElement, Context, CursorStyle, DragMoveEvent, Empty, Entity, MouseButton, MouseDownEvent, Role, Window, px};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Num {
@@ -37,6 +37,20 @@ impl Render for Dragged {
 }
 
 impl Num {
+    pub const ALL: [Num; 11] = [
+        Num::Long,
+        Num::Short,
+        Num::Quality,
+        Num::Grain,
+        Num::Gain,
+        Num::Bitrate,
+        Num::Megabytes,
+        Num::Left,
+        Num::Top,
+        Num::Right,
+        Num::Bottom,
+    ];
+
     fn name(self) -> &'static str {
         match self {
             Num::Long | Num::Short => s::SIZE_FIT,
@@ -77,9 +91,9 @@ impl Num {
         }
     }
 
-    /// How much one point of a drag changes it. The numbers with a slider go along with it.
-    fn speed(self, enc: &EncodeSettings) -> f64 {
-        match self {
+    /// How much one point of a drag changes it, ten times less with Shift. The numbers with a slider go along with it.
+    fn speed(self, enc: &EncodeSettings, fine: bool) -> f64 {
+        let speed = match self {
             Num::Quality | Num::Grain | Num::Gain => {
                 let (low, high) = self.range(enc);
                 (high - low) / 82.0
@@ -87,7 +101,8 @@ impl Num {
             Num::Bitrate => 20.0,
             Num::Megabytes => 5.0,
             _ => 0.25,
-        }
+        };
+        if fine { speed / 10.0 } else { speed }
     }
 
     /// The least it changes by, which is what an arrow key does.
@@ -176,9 +191,16 @@ impl Stiva {
         if self.parts.number == Some(num) {
             // Room for what is there and two more figures.
             let width = (num.plain(enc).chars().count() as f32 + 2.0) * 8.5 + 22.0;
-            return self.parts.field(&self.parts.typing, num.name(), width).into_any_element();
+            return self
+                .parts
+                .field(&self.parts.typing, num.name(), width)
+                .key_context("Number")
+                .on_action(cx.listener(move |app, _: &StepUp, window, cx| app.step_number(num, num.step(), window, cx)))
+                .on_action(cx.listener(move |app, _: &StepDown, window, cx| app.step_number(num, -num.step(), window, cx)))
+                .into_any_element();
         }
         press(format!("number-{num:?}"), Role::SpinButton, num.name(), true)
+            .track_focus(&self.parts.boxes[num as usize])
             .aria_value(shown.clone())
             .aria_numeric_value(num.read(enc))
             .flex_shrink_0()
@@ -200,33 +222,40 @@ impl Stiva {
                 }),
             )
             .on_drag(Dragged, |_, _, _, cx| cx.new(|_| Dragged))
-            .on_key_down(cx.listener(move |app, e: &KeyDownEvent, window, cx| {
-                let by = match e.keystroke.key.as_str() {
-                    "up" | "right" => num.step(),
-                    "down" | "left" => -num.step(),
-                    _ => return,
-                };
-                cx.stop_propagation();
-                app.set_number(num, num.read(&app.set.encode) + by, window, cx);
-            }))
-            .on_click(cx.listener(move |app, _, window, cx| {
-                let text = num.plain(&app.set.encode);
-                app.parts.number = Some(num);
-                app.parts.typing.clone().update(cx, |field, cx| {
-                    field.set_value(text, window, cx);
-                    field.focus(window, cx);
-                    field.select_all(window, cx);
-                });
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |app, _, window, cx| app.type_number(num, window, cx)))
             .child(shown)
             .into_any_element()
     }
 
+    /// Turns the box of a number into the field where it is typed, all of it selected.
+    pub(super) fn type_number(&mut self, num: Num, window: &mut Window, cx: &mut Context<Self>) {
+        self.parts.number = Some(num);
+        self.show_number(num, window, cx);
+        self.parts.typing.clone().update(cx, |field, cx| field.focus(window, cx));
+        cx.notify();
+    }
+
+    fn show_number(&mut self, num: Num, window: &mut Window, cx: &mut Context<Self>) {
+        let text = num.plain(&self.set.encode);
+        self.parts.typing.update(cx, |field, cx| {
+            field.set_value(text, window, cx);
+            field.select_all(window, cx);
+        });
+    }
+
+    /// An arrow key, while the number is typed.
+    fn step_number(&mut self, num: Num, by: f64, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_number(num, num.read(&self.set.encode) + by, window, cx);
+        self.show_number(num, window, cx);
+    }
+
+    /// Step by step from where the pointer was last, so Shift can be pressed halfway.
     pub(super) fn number_dragged(&mut self, e: &DragMoveEvent<Dragged>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((num, from, x)) = self.parts.drag {
             let moved = f64::from((e.event.position.x - x).as_f32() / self.zoom());
-            self.set_number(num, from + moved * num.speed(&self.set.encode), window, cx);
+            let value = from + moved * num.speed(&self.set.encode, e.event.modifiers.shift);
+            self.parts.drag = Some((num, value, e.event.position.x));
+            self.set_number(num, value, window, cx);
         }
     }
 
@@ -239,10 +268,8 @@ impl Stiva {
                 }
             }
             InputEvent::PressEnter { .. } => self.parts.focus.clone().focus(window, cx),
-            InputEvent::Blur => {
-                self.parts.number = None;
-                cx.notify();
-            }
+            // Without the keyboard it goes back to a box, at the next drawing.
+            InputEvent::Blur => cx.notify(),
             InputEvent::Focus => {}
         }
     }
@@ -289,6 +316,22 @@ mod tests {
         assert_eq!(Num::Bitrate.parse("2500kb/s"), Some(2500.0));
         assert_eq!(Num::Quality.parse("abc"), None);
         assert_eq!(Num::Quality.parse(""), None);
+    }
+
+    #[test]
+    fn a_drag_with_shift_is_ten_times_finer() {
+        let enc = EncodeSettings::default();
+        for num in Num::ALL {
+            let (plain, fine) = (num.speed(&enc, false), num.speed(&enc, true));
+            assert!((plain - fine * 10.0).abs() < 1e-9 && fine > 0.0, "{num:?}");
+        }
+    }
+
+    #[test]
+    fn each_number_has_its_place_in_the_list() {
+        for (n, num) in Num::ALL.into_iter().enumerate() {
+            assert_eq!(num as usize, n);
+        }
     }
 
     #[test]

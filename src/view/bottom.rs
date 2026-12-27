@@ -8,11 +8,14 @@ use crate::app::{Last, Page, Report, Run, Src, Stiva};
 use crate::brand::ACCENT;
 use crate::controls::{ROW, button, card, check, choice, close, fold, folded, level, muted, only_if, pick, pill, say, strong};
 use crate::probe::{human_change, human_duration, human_size};
-use crate::skin::{CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u};
+use crate::skin::{
+    CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u, whole_on_hover,
+};
 use crate::strings as s;
-use gpui_kit::component::{ActiveTheme as _, h_flex, label::Label, scroll::ScrollableElement as _, v_flex};
+use gpui_kit::base::SelectableText;
+use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::ScrollableElement as _, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{ClipboardItem, Context, Div, ScrollStrategy, Window, div, uniform_list};
+use gpui_kit::{ClipboardItem, Context, Div, ScrollStrategy, SharedString, Stateful, Window, div, uniform_list};
 use std::time::Instant;
 
 /// Height of a line of the log.
@@ -23,9 +26,12 @@ fn bar_box(color: u32, margin: f32) -> Div {
     v_flex().flex_shrink_0().w_full().px(u(16.0)).pt(u(margin - 1.0)).pb(u(margin)).bg(col(color)).border_t_1().border_color(col(LINE))
 }
 
-/// A line of text that stops at the edge instead of pushing the buttons away.
-fn clipped(text: Label) -> Div {
-    h_flex().flex_1().min_w_0().h(u(ROW)).child(text.min_w_0().truncate())
+/// A line of text that stops at the edge instead of pushing the buttons away, and shows whole under the pointer when it
+/// was cut.
+fn clipped(id: &'static str, text: impl Into<SharedString>, color: u32) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    let line = h_flex().flex_1().min_w_0().h(u(ROW)).child(say(text.clone(), T_CAPTION, color).min_w_0().truncate());
+    whole_on_hover(line, id, text, T_CAPTION)
 }
 
 impl Stiva {
@@ -99,16 +105,18 @@ impl Stiva {
                 let (show, play) = (out.clone(), out.clone());
                 let what = format!("{name} · {} · {}", human_change(*from, *bytes), human_duration(elapsed.as_secs_f64()));
                 row.child(level(say(s::DONE, T_BODY, SUCCESS)))
-                    .child(clipped(muted(what)))
+                    .child(clipped("last-what", what, MUTED))
                     .child(button("last-reveal", s::SHOW_IN_FOLDER, Kind::Soft, cx).on_click(on(cx, move || Action::Reveal(show.clone()))))
                     .child(button("last-play", s::PLAY, Kind::Primary, cx).on_click(on(cx, move || Action::OpenFile(play.clone()))))
             }
             Report::Failed { code, tail } => {
                 let why = tail.last().cloned().unwrap_or_else(|| format!("ffmpeg stopped with code {}", code.unwrap_or(-1)));
-                row.child(level(say(s::FAILED, T_BODY, DANGER))).child(clipped(say(why, T_CAPTION, DANGER)))
+                row.child(level(say(s::FAILED, T_BODY, DANGER))).child(clipped("last-error", why, DANGER))
             }
-            Report::Cancelled => row.child(clipped(muted(s::STOPPED))),
-            Report::Skipped(p) => row.child(level(say(s::SKIPPED, T_CAPTION, WARN))).child(clipped(muted(p.display().to_string()))),
+            Report::Cancelled => row.child(clipped("last-stopped", s::STOPPED, MUTED)),
+            Report::Skipped(p) => {
+                row.child(level(say(s::SKIPPED, T_CAPTION, WARN))).child(clipped("last-skipped", p.display().to_string(), MUTED))
+            }
         };
         row.child(
             h_flex()
@@ -125,7 +133,7 @@ impl Stiva {
             .items_start()
             .gap(u(8.0))
             .child(level(state))
-            .child(clipped(muted(file_name(&run.job.out))))
+            .child(clipped("run-name", file_name(&run.job.out), MUTED))
             .when(editor, |r| r.child(self.when_done_box("when-done-strip", cx)));
         // On the queue page the card of the file being encoded has the progress: here only the log, once.
         if !editor {
@@ -220,8 +228,11 @@ impl Stiva {
             "log-lines",
             lines,
             cx.processor(|app: &mut Stiva, range: std::ops::Range<usize>, _, _| {
-                let line = |l: &String| div().h(u(LOG_ROW)).whitespace_nowrap().child(l.clone());
-                app.log_lines().get(range).unwrap_or_default().iter().map(line).collect()
+                let lines = app.log_lines().get(range.clone()).unwrap_or_default();
+                let line = |(n, l): (usize, &String)| {
+                    div().h(u(LOG_ROW)).whitespace_nowrap().child(SelectableText::new(n, l.clone()).in_paint_order())
+                };
+                range.zip(lines).map(line).collect()
             }),
         )
         .size_full()
@@ -253,7 +264,7 @@ impl Stiva {
             .items_start()
             .gap(u(8.0))
             .child(level(say(t.title.clone(), T_BODY, if t.warn { WARN } else { SUCCESS })))
-            .child(clipped(muted(t.detail.clone())))
+            .child(clipped("toast-detail", t.detail.clone(), MUTED))
             .when(view, |r| r.child(button("view-queue", s::VIEW_QUEUE, Kind::Soft, cx).on_click(on(cx, || Action::ShowQueue))));
         Some(self.line_end(row, view, close("dismiss-toast", s::DISMISS).on_click(on(cx, || Action::DismissToast))))
     }
@@ -263,7 +274,7 @@ impl Stiva {
         let row = h_flex()
             .items_start()
             .gap(u(8.0))
-            .child(clipped(muted(self.undo_text()?)))
+            .child(clipped("undo-text", self.undo_text()?, MUTED))
             .child(button("undo", s::UNDO, Kind::Soft, cx).on_click(on(cx, || Action::Undo)));
         Some(self.line_end(row, true, close("dismiss-undo", s::DISMISS).on_click(on(cx, || Action::DismissUndo))))
     }
@@ -294,7 +305,12 @@ impl Stiva {
             // Where the file goes, as one group on the left: the path and what to do with it. The path is cut at its
             // end when there is no room for all of it.
             .child(level(muted(s::SAVE_TO)).flex_shrink_0())
-            .child(h_flex().h(u(ROW)).min_w(u(80.0)).child(say(path, T_CAPTION, TEXT).min_w_0().truncate()))
+            .child(whole_on_hover(
+                h_flex().h(u(ROW)).min_w(u(80.0)).child(say(path.clone(), T_CAPTION, TEXT).min_w_0().truncate()),
+                "destination",
+                path,
+                T_CAPTION,
+            ))
             .child(
                 only_if(!next, button("change-folder", s::CHANGE, Kind::Soft, cx), Kind::Soft).on_click(on(cx, || Action::PickOutFolder)),
             )

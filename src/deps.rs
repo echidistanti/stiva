@@ -46,6 +46,11 @@ const EXE: &str = "";
 /// `%LOCALAPPDATA%\Stiva` on Windows, `~/Library/Application Support/Stiva` on macOS, `~/.local/share/stiva` on
 /// Linux, where folders are lower case by habit.
 pub fn data_dir() -> PathBuf {
+    // Each test has a folder of its own, far from the settings of whoever runs them.
+    if cfg!(test) {
+        let test = std::thread::current().name().unwrap_or("test").replace("::", "-");
+        return std::env::temp_dir().join(format!("stiva-data-{}", std::process::id())).join(test);
+    }
     let name = if cfg!(any(windows, target_os = "macos")) { "Stiva" } else { "stiva" };
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(name)
 }

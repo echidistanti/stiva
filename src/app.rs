@@ -16,7 +16,7 @@ use crate::skin::SHADOW;
 use crate::view::Parts;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use gpui_kit::{Context, Window, WindowBounds, point, px, size};
+use gpui_kit::{Bounds, Context, Pixels, Window, WindowBounds, point, px, size};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -36,7 +36,7 @@ pub fn zoom_of(set: &Settings) -> f32 {
 }
 
 /// The smallest window the layout fits in at a text size, but never more than the screen holds.
-pub fn least_size(zoom: f32, screen: Option<gpui_kit::Size<gpui_kit::Pixels>>) -> gpui_kit::Size<gpui_kit::Pixels> {
+pub fn least_size(zoom: f32, screen: Option<gpui_kit::Size<Pixels>>) -> gpui_kit::Size<Pixels> {
     let room = screen.map_or([f32::INFINITY; 2], |s| [s.width.as_f32() * 0.92, s.height.as_f32() * 0.92]);
     size(px((MIN_SIZE[0] * zoom).min(room[0])), px((MIN_SIZE[1] * zoom).min(room[1])))
 }
@@ -47,24 +47,55 @@ fn off_by_the_shadow(off: [f32; 2]) -> bool {
     SHADOW > 0.0 && off.iter().all(|d| (d.abs() - SHADOW).abs() < 1.0) && off[0].signum() == off[1].signum()
 }
 
+type Screen = std::rc::Rc<dyn gpui_kit::PlatformDisplay>;
+
+/// The screen that has the middle of a window left at `pos`. On Windows, screens with different scales can both seem to
+/// have it: then the one that has more of the window.
+fn screen_with<T>(pos: [f32; 2], room: [f32; 2], screens: impl IntoIterator<Item = (T, Bounds<Pixels>)>) -> Option<T> {
+    let window = Bounds::new(point(px(pos[0]), px(pos[1])), size(px(room[0]), px(room[1])));
+    let mut best: Option<(T, f32)> = None;
+    for (screen, area) in screens.into_iter().filter(|(_, area)| area.contains(&window.center())) {
+        let shared = area.intersect(&window).size;
+        let shared = shared.width.as_f32() * shared.height.as_f32();
+        if best.as_ref().is_none_or(|(_, most)| shared > *most) {
+            best = Some((screen, shared));
+        }
+    }
+    best.map(|(screen, _)| screen)
+}
+
+/// The place the window was left at and the screen that has it; none when that screen is gone, or nothing is kept.
+fn kept_place(set: &Settings, cx: &gpui_kit::App) -> Option<([f32; 2], Screen)> {
+    let g = set.window.as_ref()?;
+    let pos = g.pos.filter(|p| p[0] > -10000.0 && p[1] > -10000.0 && p[0] < 20000.0 && p[1] < 20000.0)?;
+    let areas = cx.displays().into_iter().map(|d| {
+        let area = d.bounds() + platform::screen_corner(&*d);
+        (d, area)
+    });
+    Some((pos, screen_with(pos, g.size, areas)?))
+}
+
 /// The size the window opens with, as it is seen, and the smallest it can have.
 fn opening_size(set: &Settings, cx: &gpui_kit::App) -> ([f32; 2], [f32; 2]) {
-    let least = least_size(zoom_of(set), cx.primary_display().map(|d| d.bounds().size));
+    let screen = kept_place(set, cx).map(|(_, screen)| screen).or_else(|| cx.primary_display());
+    let least = least_size(zoom_of(set), screen.map(|d| d.bounds().size));
     let least = [least.width.as_f32(), least.height.as_f32()];
     let want = set.window.as_ref().map_or(START_SIZE, |g| g.size);
     ([want[0].max(least[0]), want[1].max(least[1])], least)
 }
 
-/// How the window opens: where and as large as it was left, or in the middle of the screen the first time.
+/// How the window opens: where and as large as it was left, or in the middle of the screen the first time and when the
+/// screen it was on is not there any more.
 pub fn window_options(set: &Settings, cx: &gpui_kit::App) -> gpui_kit::WindowOptions {
     let (frame, least) = opening_size(set, cx);
     let kept = set.window.as_ref();
     let mut options = crate::skin::window_options("stiva", crate::strings::APP_NAME, frame, least, cx);
     if let Some(g) = kept {
         let mut bounds = options.window_bounds.map(|b| b.get_bounds()).unwrap_or_default();
-        if let Some(p) = g.pos.filter(|p| p[0] > -10000.0 && p[1] > -10000.0 && p[0] < 20000.0 && p[1] < 20000.0) {
+        if let Some((p, screen)) = kept_place(set, cx) {
             // The place kept is the one of the frame; around it there is the shadow.
-            bounds.origin = point(px(p[0] - SHADOW / 2.0), px(p[1] - SHADOW / 2.0));
+            bounds.origin = point(px(p[0] - SHADOW / 2.0), px(p[1] - SHADOW / 2.0)) - platform::screen_corner(&*screen);
+            options.display_id = Some(screen.id());
         }
         options.window_bounds = Some(if g.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) });
     }
@@ -300,6 +331,8 @@ pub struct Stiva {
     opened: bool,
     /// The window closes when the step in hand is over.
     leave: bool,
+    /// What there is to do before the program ends is done.
+    left: bool,
     /// When the search for ffmpeg began, so a quick one does not flash a card on the screen.
     pub setup_started: Instant,
     /// A line in amber under the settings, about something the program changed by itself.
@@ -376,6 +409,7 @@ impl Stiva {
             focused: true,
             opened: false,
             leave: false,
+            left: false,
             setup_started: Instant::now(),
             note: None,
             refused: vec![],
@@ -410,7 +444,10 @@ impl Stiva {
             app.apply_preset("Web 1080p");
             app.set.fresh = false;
         }
-        app.start_setup(false);
+        // The tests say what there is by themselves: nothing to look for on the machine, nothing to download.
+        if !cfg!(test) {
+            app.start_setup(false);
+        }
         app.listen(window, cx);
         app.settle_size(window, cx);
         app
@@ -491,8 +528,12 @@ impl Stiva {
         waits.into_iter().min()
     }
 
-    /// The window is closing: keep the settings and leave nothing half done.
+    /// The window is closing or the program ends: keep the settings and leave nothing half done. The ways out cross, so
+    /// it comes here more than once and acts the first time.
     pub fn leaving(&mut self) {
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
         self.save_if_due(true);
         self.shutdown();
     }
@@ -1272,6 +1313,8 @@ impl Stiva {
             // next run opens the window as if there was: that is made up for here, or the window would wander.
             if cx.compositor_name() != "Wayland" {
                 let bare = matches!(window.window_decorations(), gpui_kit::Decorations::Server);
+                let corner = window.display(cx).map(|d| platform::screen_corner(&*d)).unwrap_or_default();
+                let at = [at[0] + corner.x.as_f32(), at[1] + corner.y.as_f32()];
                 g.pos = Some(if bare { at.map(|side| side + SHADOW / 2.0) } else { at });
             }
         }
@@ -1512,6 +1555,21 @@ pub fn container_note(c: Container) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_goes_back_to_the_screen_it_was_on() {
+        let area = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let two = [("main", area(0.0, 0.0, 1920.0, 1080.0)), ("left", area(-1280.0, 200.0, 1280.0, 1024.0))];
+        assert_eq!(screen_with([400.0, 100.0], START_SIZE, two), Some("main"));
+        assert_eq!(screen_with([-1200.0, 300.0], START_SIZE, two), Some("left"));
+        // Most of it is on the left, and a corner on the main one.
+        assert_eq!(screen_with([-700.0, 250.0], START_SIZE, two), Some("left"));
+        assert_eq!(screen_with([2500.0, 100.0], START_SIZE, two), None, "that screen was unplugged");
+        // The second is twice as sharp, and its points start again from the middle of the first.
+        let mixed = [("main", area(0.0, 0.0, 1920.0, 1080.0)), ("sharp", area(960.0, 0.0, 1920.0, 1080.0))];
+        assert_eq!(screen_with([1200.0, 100.0], START_SIZE, mixed), Some("sharp"));
+        assert_eq!(screen_with([500.0, 100.0], START_SIZE, mixed), Some("main"));
+    }
 
     #[test]
     #[cfg(target_os = "linux")]

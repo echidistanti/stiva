@@ -10,11 +10,13 @@ use crate::encode::Job;
 use crate::model::{AudioCodec, Container};
 use crate::probe::{human_change, human_duration};
 use crate::queue::{self, Item, State};
-use crate::skin::{DANGER, Kind, LINE, MUTED, ON_ACCENT, SUCCESS, T_BODY, T_CAPTION, T_HEADING, T_SMALL, TEXT, WARN, bar, col, u};
+use crate::skin::{
+    DANGER, Kind, LINE, MUTED, ON_ACCENT, SUCCESS, T_BODY, T_CAPTION, T_HEADING, T_SMALL, TEXT, WARN, bar, col, u, whole_on_hover,
+};
 use crate::strings as s;
 use gpui_kit::component::{h_flex, menu::DropdownMenu as _, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, Role, SharedString, Window, div};
+use gpui_kit::{Context, Div, ElementId, Role, SharedString, Stateful, Window, div};
 
 /// A text of a card. Not one to select: that would take the click the card answers.
 fn text(t: impl Into<SharedString>, size: f32, color: u32) -> Div {
@@ -24,6 +26,12 @@ fn text(t: impl Into<SharedString>, size: f32, color: u32) -> Div {
 
 fn grey(t: impl Into<SharedString>) -> Div {
     text(t, T_CAPTION, MUTED)
+}
+
+/// A text of a card that stops at the edge, and shows whole under the pointer when it was cut.
+fn clipped(id: impl Into<ElementId>, t: impl Into<SharedString>, size: f32, color: u32) -> Stateful<Div> {
+    let t: SharedString = t.into();
+    whole_on_hover(text(t.clone(), size, color).min_w_0().truncate(), id, t, size)
 }
 
 impl Stiva {
@@ -121,7 +129,7 @@ impl Stiva {
                                     .h(u(ROW))
                                     .gap(u(6.0))
                                     .child(chevron(open, group))
-                                    .child(text(name, T_BODY, ON_ACCENT).min_w_0().truncate()),
+                                    .child(clipped("name", name, T_BODY, ON_ACCENT)),
                             )
                             .child(self.queue_buttons(item, cx)),
                     )
@@ -164,13 +172,15 @@ impl Stiva {
                         .h(u(ROW))
                         .gap(u(8.0))
                         .child(text(s::DONE, T_CAPTION, SUCCESS).flex_shrink_0())
-                        .child(grey(what).min_w_0().truncate()),
+                        .child(clipped("done", what, T_CAPTION, MUTED)),
                 )
             }
             State::Failed(why) => lines.child(text(why.clone(), T_CAPTION, DANGER)).child(grey(summary)),
             State::Stopped => lines.child(grey(format!("{} · {summary}", s::STOPPED_SHORT))),
-            State::Skipped(p) => lines.child(text(s::SKIPPED_EXISTS, T_CAPTION, WARN)).child(grey(p.display().to_string()).truncate()),
-            State::Waiting => lines.child(grey(summary)).child(grey(format!("to {}", item.job.out.display())).truncate()),
+            State::Skipped(p) => {
+                lines.child(text(s::SKIPPED_EXISTS, T_CAPTION, WARN)).child(clipped("skipped", p.display().to_string(), T_CAPTION, MUTED))
+            }
+            State::Waiting => lines.child(grey(summary)).child(clipped("out", format!("to {}", item.job.out.display()), T_CAPTION, MUTED)),
             State::Running => {
                 let Some(run) = self.run.as_ref().filter(|r| r.item == item.id) else { return lines.child(grey(summary)) };
                 let frac = run.progress.and_then(|p| p.fraction(run.job.span()));
@@ -275,8 +285,8 @@ fn job_tracks(job: &Job) -> Div {
             .gap(u(3.0))
             .child(row().child(text(g.title, T_CAPTION, ON_ACCENT)).children(count.map(grey)))
             .children(g.note.map(|n| text(n, T_SMALL, WARN)))
-            .children(g.rows.into_iter().map(|r| {
-                let label = text(r.text, T_CAPTION, if r.kept { TEXT } else { MUTED }).min_w_0().truncate();
+            .children(g.rows.into_iter().enumerate().map(|(n, r)| {
+                let label = clipped((g.title, n), r.text, T_CAPTION, if r.kept { TEXT } else { MUTED });
                 row().child(tick(r.kept)).child(if r.kept { label } else { label.line_through() })
             }))
     });
