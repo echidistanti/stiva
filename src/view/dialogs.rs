@@ -6,7 +6,8 @@ use super::{Action, on};
 use crate::after::WhenDone;
 use crate::app::Stiva;
 use crate::controls::{amber, button, muted, only_if, strong};
-use crate::skin::{Kind, LINE, PANEL, T_TITLE, col, drop_zone, u};
+use crate::icons::Glyph;
+use crate::skin::{Face, Kind, LINE, PANEL, T_TITLE, col, drop_zone, u};
 use crate::strings as s;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -114,17 +115,20 @@ impl Stiva {
 
     /// Width, title, text and answers of a question.
     fn question_parts(&self, q: Question, cx: &Context<Self>) -> Option<(f32, SharedString, Vec<AnyElement>, Vec<AnyElement>)> {
-        let first = |text, a: fn() -> Action| button("answer-safe", text, Kind::Primary, cx).on_click(on(cx, a)).into_any_element();
-        let other = |id: &'static str, text, a: fn() -> Action| button(id, text, Kind::Soft, cx).on_click(on(cx, a)).into_any_element();
-        let red = |text, a: fn() -> Action| button("answer-red", text, Kind::Danger, cx).on_click(on(cx, a)).into_any_element();
+        let first = |face: Face, a: fn() -> Action| button("answer-safe", face, Kind::Primary, cx).on_click(on(cx, a)).into_any_element();
+        let other =
+            |id: &'static str, face: Face, a: fn() -> Action| button(id, face, Kind::Soft, cx).on_click(on(cx, a)).into_any_element();
+        let red = |glyph, text: &'static str, a: fn() -> Action| {
+            button("answer-red", (glyph, text), Kind::Danger, cx).on_click(on(cx, a)).into_any_element()
+        };
         let line = |id: &'static str, top: f32, text: String| div().pt(u(top)).child(muted(text).id(id)).into_any_element();
         Some(match q {
             Question::Exists => {
                 let out = self.ask.and_then(|id| self.queue.get(id))?.job.out.display().to_string();
                 let answers = vec![
-                    first(s::ASK_RENAME, || Action::AskRename),
-                    other("answer-skip", s::ASK_CANCEL, || Action::AskCancel),
-                    red(s::ASK_OVERWRITE, || Action::AskOverwrite),
+                    first((Glyph::CopyPlus, s::ASK_RENAME).into(), || Action::AskRename),
+                    other("answer-skip", (Glyph::SkipForward, s::ASK_CANCEL).into(), || Action::AskCancel),
+                    red(Glyph::Replace, s::ASK_OVERWRITE, || Action::AskOverwrite),
                 ];
                 (380.0, s::ASK_TITLE.into(), vec![line("path", 10.0, out)], answers)
             }
@@ -134,16 +138,19 @@ impl Stiva {
                 if waiting > 0 {
                     body.push(line("waiting", 6.0, format!("{waiting} {}", s::STOP_WAITING)));
                 }
-                let answers = vec![first(s::QUIT_KEEP, || Action::KeepEncoding), red(s::STOP_YES, || Action::Stop)];
+                let answers = vec![first(s::QUIT_KEEP.into(), || Action::KeepEncoding), red(Glyph::Square, s::STOP_YES, || Action::Stop)];
                 (380.0, s::STOP_TITLE.into(), body, answers)
             }
             Question::Power => {
                 let (what, left) = self.power_left()?;
-                let (title, now) = match what {
-                    WhenDone::Shutdown => (s::POWER_SHUTDOWN, s::POWER_NOW_SHUTDOWN),
-                    _ => (s::POWER_SLEEP, s::POWER_NOW_SLEEP),
+                let (title, glyph, now) = match what {
+                    WhenDone::Shutdown => (s::POWER_SHUTDOWN, Glyph::Power, s::POWER_NOW_SHUTDOWN),
+                    _ => (s::POWER_SLEEP, Glyph::Moon, s::POWER_NOW_SLEEP),
                 };
-                let answers = vec![first(s::POWER_CANCEL, || Action::CancelPower), other("answer-now", now, || Action::PowerNow)];
+                let answers = vec![
+                    first(s::POWER_CANCEL.into(), || Action::CancelPower),
+                    other("answer-now", (glyph, now).into(), || Action::PowerNow),
+                ];
                 (340.0, format!("{title} {left} s").into(), vec![line("power", 10.0, s::POWER_BODY.into())], answers)
             }
             Question::PresetName => {
@@ -155,7 +162,7 @@ impl Stiva {
                     vec![div().pt(u(14.0)).child(self.parts.field(&self.parts.preset_name, s::PRESET_NAME_HINT, 380.0)).into_any_element()];
                 body.extend(said.map(|t| div().pt(u(10.0)).child(amber(t)).into_any_element()));
                 let answers = vec![
-                    only_if(error.is_none(), button("answer-safe", s::PRESET_SAVE, Kind::Primary, cx), Kind::Primary)
+                    only_if(error.is_none(), button("answer-safe", (Glyph::Save, s::PRESET_SAVE), Kind::Primary, cx), Kind::Primary)
                         .on_click(on(cx, || Action::SaveAs))
                         .into_any_element(),
                     button("answer-cancel", s::CANCEL, Kind::Ghost, cx).on_click(on(cx, || Action::CloseSaveAs)).into_any_element(),
@@ -164,11 +171,17 @@ impl Stiva {
             }
             Question::PresetDelete => {
                 let name = self.preset_delete.clone()?;
-                let answers = vec![first(s::PRESET_DELETE_NO, || Action::KeepPreset), red(s::PRESET_DELETE_YES, || Action::DeletePreset)];
+                let answers = vec![
+                    first(s::PRESET_DELETE_NO.into(), || Action::KeepPreset),
+                    red(Glyph::Trash, s::PRESET_DELETE_YES, || Action::DeletePreset),
+                ];
                 (380.0, s::PRESET_DELETE_TITLE.into(), vec![line("preset", 10.0, name)], answers)
             }
             Question::Quit => {
-                let answers = vec![first(s::QUIT_STOP, || Action::Quit), other("answer-keep", s::QUIT_KEEP, || Action::KeepRunning)];
+                let answers = vec![
+                    first((Glyph::LogOut, s::QUIT_STOP).into(), || Action::Quit),
+                    other("answer-keep", s::QUIT_KEEP.into(), || Action::KeepRunning),
+                ];
                 (380.0, s::QUIT_TITLE.into(), vec![line("quit", 10.0, s::QUIT_BODY.into())], answers)
             }
         })

@@ -7,6 +7,7 @@ use crate::app::{QueueTab, Run, Stiva};
 use crate::brand::{ACCENT, ACCENT_TEXT};
 use crate::controls::{ROW, Tabs, button, card, chevron, close, empty_icon, line, menu_line, muted, press, strong, tab, tick};
 use crate::encode::Job;
+use crate::icons::Glyph;
 use crate::model::{AudioCodec, Container};
 use crate::probe::{human_change, human_duration};
 use crate::queue::{self, Item, State};
@@ -46,9 +47,13 @@ impl Stiva {
                     .child(empty_icon(false))
                     .child(div().pt(u(12.0)).child(strong(s::QUEUE_EMPTY_TITLE, T_HEADING)))
                     .child(div().pt(u(6.0)).child(muted(s::QUEUE_EMPTY).text_center()))
-                    .child(h_flex().pt(u(20.0)).child(
-                        button("open-here", s::OPEN_FILE, Kind::Soft, cx).tooltip(s::TIP_OPEN).on_click(on(cx, || Action::OpenPicker)),
-                    ))
+                    .child(
+                        h_flex().pt(u(20.0)).child(
+                            button("open-here", (Glyph::FolderOpen, s::OPEN_FILE), Kind::Soft, cx)
+                                .tooltip(s::TIP_OPEN)
+                                .on_click(on(cx, || Action::OpenPicker)),
+                        ),
+                    )
             } else {
                 center.child(muted(s::COMPLETED_EMPTY))
             });
@@ -81,7 +86,8 @@ impl Stiva {
                     .gap(u(8.0))
                     // One preset for everything that has not started yet.
                     .when(self.qtab == QueueTab::Queued && waiting > 0, |r| {
-                        let change = button("change-preset", s::CHANGE_PRESET, Kind::Soft, cx).tooltip(s::TIP_CHANGE_PRESET);
+                        let change = button("change-preset", (Glyph::SlidersHorizontal, s::CHANGE_PRESET), Kind::Soft, cx)
+                            .tooltip(s::TIP_CHANGE_PRESET);
                         r.child(change.dropdown_menu(move |menu, _, _| {
                             presets.iter().fold(menu, |menu, name| {
                                 let (app, name) = (app.clone(), name.clone());
@@ -92,7 +98,9 @@ impl Stiva {
                         }))
                     })
                     .when(self.qtab == QueueTab::Completed && finished > 0, |r| {
-                        r.child(button("clear", s::CLEAR_COMPLETED, Kind::Ghost, cx).on_click(on(cx, || Action::ClearFinished)))
+                        r.child(
+                            button("clear", (Glyph::ListX, s::CLEAR_COMPLETED), Kind::Ghost, cx).on_click(on(cx, || Action::ClearFinished)),
+                        )
                     })
                     .child(self.when_done_box("when-done-queue", cx)),
             )
@@ -148,12 +156,20 @@ impl Stiva {
             State::Running => row.child(text(s::ENCODING, T_CAPTION, ACCENT_TEXT)),
             State::Done { out, .. } => {
                 let (show, play) = (out.clone(), out.clone());
-                row.child(button(("reveal", id), s::SHOW_IN_FOLDER, Kind::Soft, cx).on_click(on(cx, move || Action::Reveal(show.clone()))))
-                    .child(button(("play", id), s::PLAY, Kind::Primary, cx).on_click(on(cx, move || Action::OpenFile(play.clone()))))
-                    .child(remove())
+                row.child(
+                    button(("reveal", id), (Glyph::FolderSearch, s::SHOW_IN_FOLDER), Kind::Soft, cx)
+                        .on_click(on(cx, move || Action::Reveal(show.clone()))),
+                )
+                .child(
+                    button(("play", id), (Glyph::Play, s::PLAY), Kind::Primary, cx)
+                        .on_click(on(cx, move || Action::OpenFile(play.clone()))),
+                )
+                .child(remove())
             }
             State::Failed(_) | State::Stopped | State::Skipped(_) => row
-                .child(button(("again", id), s::RUN_AGAIN, Kind::Soft, cx).on_click(on(cx, move || Action::RetryItem(id))))
+                .child(
+                    button(("again", id), (Glyph::RotateCw, s::RUN_AGAIN), Kind::Soft, cx).on_click(on(cx, move || Action::RetryItem(id))),
+                )
                 .child(remove()),
         }
     }

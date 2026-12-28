@@ -3,6 +3,7 @@
 use super::{Action, TITLE, on};
 use crate::app::{Page, Stiva};
 use crate::controls::{ROW, Tabs, button, choice, chosen, muted, only_if, pick, tab, tip};
+use crate::icons::Glyph;
 use crate::settings::OnExists;
 use crate::skin::{CARD, Kind, LINE, PANEL, col, drop_zone, u};
 use crate::strings as s;
@@ -18,7 +19,11 @@ impl Stiva {
         if flash > 0.0 {
             window.request_animation_frame();
         }
-        let options = if self.show_options { chosen("options", s::OPTIONS, cx) } else { button("options", s::OPTIONS, Kind::Soft, cx) };
+        let options = if self.show_options {
+            chosen("options", (Glyph::Settings, s::OPTIONS), cx)
+        } else {
+            button("options", (Glyph::Settings, s::OPTIONS), Kind::Soft, cx)
+        };
         h_flex()
             .flex_shrink_0()
             .px(u(16.0))
@@ -28,7 +33,7 @@ impl Stiva {
             .border_b_1()
             .border_color(col(LINE))
             .child(
-                only_if(ready, button("open", s::OPEN_FILE, Kind::Soft, cx), Kind::Soft)
+                only_if(ready, button("open", (Glyph::FolderOpen, s::OPEN_FILE), Kind::Soft, cx), Kind::Soft)
                     .tooltip(s::TIP_OPEN)
                     .on_click(on(cx, || Action::OpenPicker)),
             )
@@ -70,8 +75,10 @@ impl Stiva {
         let zoom = self.zoom();
         let sizes = h_flex()
             .gap(u(8.0))
-            .child(button("smaller", s::OPT_SMALLER, Kind::Soft, cx).on_click(on(cx, move || Action::Zoom(zoom - 0.1))))
-            .child(button("larger", s::OPT_LARGER, Kind::Soft, cx).on_click(on(cx, move || Action::Zoom(zoom + 0.1))))
+            .child(
+                button("smaller", (Glyph::AArrowDown, s::OPT_SMALLER), Kind::Soft, cx).on_click(on(cx, move || Action::Zoom(zoom - 0.1))),
+            )
+            .child(button("larger", (Glyph::AArrowUp, s::OPT_LARGER), Kind::Soft, cx).on_click(on(cx, move || Action::Zoom(zoom + 0.1))))
             .child(button("normal", s::OPT_TEXT_NORMAL, Kind::Soft, cx).on_click(on(cx, || Action::Zoom(1.0))))
             .child(muted(format!("{}%", (zoom * 100.0).round() as u32)));
         // It hides what is under it from the pointer, so it takes the files let go on it by itself.
@@ -112,21 +119,32 @@ impl Stiva {
         };
         // Outside Windows there may be no downloaded copy to go back to, and there is the system's own.
         let downloaded = cfg!(windows) || crate::deps::downloaded().is_some();
-        let mut ways = vec![button("tools-folder", s::CHOOSE_FOLDER, Kind::Soft, cx).on_click(on(cx, || Action::PickToolsDir))];
+        let mut ways =
+            vec![button("tools-folder", (Glyph::FolderCog, s::CHOOSE_FOLDER), Kind::Soft, cx).on_click(on(cx, || Action::PickToolsDir))];
         #[cfg(not(windows))]
         if let Some(dir) = self.system_tools.as_ref().filter(|_| !self.using_system_tools()).and_then(|t| t.ffmpeg.parent()) {
             let dir = dir.to_path_buf();
-            ways.push(button("tools-system", s::OPT_USE_SYSTEM, Kind::Soft, cx).on_click(on(cx, move || Action::UseToolsDir(dir.clone()))));
+            ways.push(
+                button("tools-system", (Glyph::HardDrive, s::OPT_USE_SYSTEM), Kind::Soft, cx)
+                    .on_click(on(cx, move || Action::UseToolsDir(dir.clone()))),
+            );
         }
         if self.set.ffmpeg_dir.is_some() && downloaded {
-            ways.push(button("tools-own", s::OPT_USE_DOWNLOADED, Kind::Soft, cx).on_click(on(cx, || Action::UseDownloaded)));
+            ways.push(
+                button("tools-own", (Glyph::HardDriveDownload, s::OPT_USE_DOWNLOADED), Kind::Soft, cx)
+                    .on_click(on(cx, || Action::UseDownloaded)),
+            );
         }
         if self.set.ffmpeg_dir.is_none() || !downloaded {
             #[cfg(windows)]
             let label = s::OPT_UPDATE;
             #[cfg(not(windows))]
             let label = if downloaded { s::OPT_UPDATE } else { s::OPT_DOWNLOAD };
-            ways.push(button("tools-again", label, Kind::Soft, cx).tooltip(s::OPT_UPDATE_TIP).on_click(on(cx, || Action::Redownload)));
+            ways.push(
+                button("tools-again", (Glyph::Download, label), Kind::Soft, cx)
+                    .tooltip(s::OPT_UPDATE_TIP)
+                    .on_click(on(cx, || Action::Redownload)),
+            );
         }
         v_flex()
             .flex_1()

@@ -7,6 +7,7 @@ use crate::after::WhenDone;
 use crate::app::{Last, Page, Report, Run, Src, Stiva};
 use crate::brand::ACCENT;
 use crate::controls::{ROW, button, card, check, choice, close, fold, folded, level, muted, only_if, pick, pill, say, strong};
+use crate::icons::Glyph;
 use crate::probe::{human_change, human_duration, human_size};
 use crate::skin::{
     CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u, whole_on_hover,
@@ -106,8 +107,14 @@ impl Stiva {
                 let what = format!("{name} · {} · {}", human_change(*from, *bytes), human_duration(elapsed.as_secs_f64()));
                 row.child(level(say(s::DONE, T_BODY, SUCCESS)))
                     .child(clipped("last-what", what, MUTED))
-                    .child(button("last-reveal", s::SHOW_IN_FOLDER, Kind::Soft, cx).on_click(on(cx, move || Action::Reveal(show.clone()))))
-                    .child(button("last-play", s::PLAY, Kind::Primary, cx).on_click(on(cx, move || Action::OpenFile(play.clone()))))
+                    .child(
+                        button("last-reveal", (Glyph::FolderSearch, s::SHOW_IN_FOLDER), Kind::Soft, cx)
+                            .on_click(on(cx, move || Action::Reveal(show.clone()))),
+                    )
+                    .child(
+                        button("last-play", (Glyph::Play, s::PLAY), Kind::Primary, cx)
+                            .on_click(on(cx, move || Action::OpenFile(play.clone()))),
+                    )
             }
             Report::Failed { code, tail } => {
                 let why = tail.last().cloned().unwrap_or_else(|| format!("ffmpeg stopped with code {}", code.unwrap_or(-1)));
@@ -221,9 +228,10 @@ impl Stiva {
         let most = (frame.height * 0.25).clamp(48.0, 150.0);
         // The box shows a few lines in small type; the copy is all of it, to read or send somewhere else.
         let copied = self.parts.copied_at.is_some_and(|at| at.elapsed() < COPIED_FOR);
-        let copy = pill("copy-log", if copied { s::LOG_COPIED } else { s::COPY_LOG }, Kind::Soft, T_CAPTION, cx)
-            .tooltip(s::COPY_LOG_TIP)
-            .on_click(on(cx, || Action::CopyLog));
+        let copy =
+            pill("copy-log", if copied { (Glyph::Check, s::LOG_COPIED) } else { (Glyph::Copy, s::COPY_LOG) }, Kind::Soft, T_CAPTION, cx)
+                .tooltip(s::COPY_LOG_TIP)
+                .on_click(on(cx, || Action::CopyLog));
         let list = uniform_list(
             "log-lines",
             lines,
@@ -265,7 +273,9 @@ impl Stiva {
             .gap(u(8.0))
             .child(level(say(t.title.clone(), T_BODY, if t.warn { WARN } else { SUCCESS })))
             .child(clipped("toast-detail", t.detail.clone(), MUTED))
-            .when(view, |r| r.child(button("view-queue", s::VIEW_QUEUE, Kind::Soft, cx).on_click(on(cx, || Action::ShowQueue))));
+            .when(view, |r| {
+                r.child(button("view-queue", (Glyph::ListVideo, s::VIEW_QUEUE), Kind::Soft, cx).on_click(on(cx, || Action::ShowQueue)))
+            });
         Some(self.line_end(row, view, close("dismiss-toast", s::DISMISS).on_click(on(cx, || Action::DismissToast))))
     }
 
@@ -275,7 +285,7 @@ impl Stiva {
             .items_start()
             .gap(u(8.0))
             .child(clipped("undo-text", self.undo_text()?, MUTED))
-            .child(button("undo", s::UNDO, Kind::Soft, cx).on_click(on(cx, || Action::Undo)));
+            .child(button("undo", (Glyph::Undo2, s::UNDO), Kind::Soft, cx).on_click(on(cx, || Action::Undo)));
         Some(self.line_end(row, true, close("dismiss-undo", s::DISMISS).on_click(on(cx, || Action::DismissUndo))))
     }
 
@@ -312,7 +322,8 @@ impl Stiva {
                 T_CAPTION,
             ))
             .child(
-                only_if(!next, button("change-folder", s::CHANGE, Kind::Soft, cx), Kind::Soft).on_click(on(cx, || Action::PickOutFolder)),
+                only_if(!next, button("change-folder", (Glyph::FolderPen, s::CHANGE), Kind::Soft, cx), Kind::Soft)
+                    .on_click(on(cx, || Action::PickOutFolder)),
             )
             .child(
                 check("next-to-source", s::NEXT_TO_SOURCE, s::NEXT_TO_SOURCE, next, true)
@@ -324,7 +335,7 @@ impl Stiva {
             // Next to the action of the window: the file in it goes into the queue instead, and the next one can be set up.
             .when(self.page == Page::Editor, |r| {
                 r.child(
-                    only_if(file_open, button("add-to-queue", s::ADD_TO_QUEUE, Kind::Soft, cx), Kind::Soft)
+                    only_if(file_open, button("add-to-queue", (Glyph::ListPlus, s::ADD_TO_QUEUE), Kind::Soft, cx), Kind::Soft)
                         .tooltip(if file_open { s::TIP_ADD } else { s::TIP_ADD_DISABLED })
                         .on_click(on(cx, || Action::AddToQueue)),
                 )
@@ -333,15 +344,20 @@ impl Stiva {
         // on the same spot pauses, which can be undone, and never throws the work away.
         match paused {
             Some(paused) => {
-                let (text, tip) = if paused { (s::RESUME, s::TIP_RESUME) } else { (s::PAUSE, s::TIP_PAUSE) };
-                row.child(pill("stop", s::STOP, Kind::Soft, T_TITLE, cx).tooltip(s::TIP_STOP).on_click(on(cx, || Action::AskStop))).child(
-                    pill("pause", text, Kind::Primary, T_TITLE, cx)
+                let (face, tip) = if paused { ((Glyph::Play, s::RESUME), s::TIP_RESUME) } else { ((Glyph::Pause, s::PAUSE), s::TIP_PAUSE) };
+                row.child(
+                    pill("stop", (Glyph::Square, s::STOP), Kind::Soft, T_TITLE, cx)
+                        .tooltip(s::TIP_STOP)
+                        .on_click(on(cx, || Action::AskStop)),
+                )
+                .child(
+                    pill("pause", face, Kind::Primary, T_TITLE, cx)
                         .tooltip(tip)
                         .on_click(on(cx, move || if paused { Action::Resume } else { Action::Pause })),
                 )
             }
             None => row.child(
-                only_if(self.can_encode(), pill("encode", encode, Kind::Primary, T_TITLE, cx), Kind::Primary)
+                only_if(self.can_encode(), pill("encode", (Glyph::Film, encode), Kind::Primary, T_TITLE, cx), Kind::Primary)
                     .tooltip(s::TIP_ENCODE)
                     .on_click(on(cx, || Action::Encode)),
             ),
