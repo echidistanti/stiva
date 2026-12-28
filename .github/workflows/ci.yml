@@ -86,11 +86,24 @@ jobs:
           retention-days: 7
 
   # Apple Silicon. The tests run with the build Stiva itself downloads on a Mac: the newest release by Martin Riedl,
-  # checked against its SHA-256. Then the app is packed and started; a screenshot of its window is kept too.
+  # checked against its SHA-256. Then the app is packed and started, with no
+  # screenshot: it would show the screen of whoever is using the Mac.
   macos:
-    runs-on: macos-latest
+    # The Mac mini at home. Never for a pull request from a fork: it would run a stranger's code there.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v4
+      - name: The Rust of this Mac, and a home of its own for the run
+        # What the tests and the app write must not reach the settings of who uses this Mac.
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          {
+            echo "CARGO_HOME=$HOME/.cargo"
+            echo "RUSTUP_HOME=$HOME/.rustup"
+            echo "HOME=$RUNNER_TEMP/home"
+          } >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - name: Get ffmpeg
         run: |
@@ -121,7 +134,6 @@ jobs:
           "$RUNNER_TEMP/app/Stiva.app/Contents/MacOS/stiva" &
           pid=$!
           sleep 15
-          screencapture -x "$RUNNER_TEMP/window.png" || true
           kill -0 "$pid"
           kill "$pid"
       - uses: actions/upload-artifact@v4
@@ -129,13 +141,6 @@ jobs:
           name: stiva-macos-arm64
           path: dist/*.zip
           retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-screenshot
-          path: ${{ runner.temp }}/window.png
-          retention-days: 7
-          if-no-files-found: ignore
 
   format:
     runs-on: ubuntu-latest
