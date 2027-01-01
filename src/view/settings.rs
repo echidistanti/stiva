@@ -122,6 +122,7 @@ impl Stiva {
             },
         );
         h_flex()
+            .items_end()
             .gap(u(4.0))
             .border_b_1()
             .border_color(col(LINE))
@@ -133,6 +134,8 @@ impl Stiva {
                 h_flex()
                     .flex_shrink_0()
                     .gap(u(8.0))
+                    // Clear of the rule, which only the tabs stand on.
+                    .pb(u(6.0))
                     .when(own && self.preset_modified(), |r| {
                         r.child(
                             button("preset-save", (Glyph::Save, s::PRESET_SAVE), Kind::Soft, cx).on_click(on(cx, || Action::SavePreset)),
