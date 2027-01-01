@@ -82,6 +82,7 @@ impl Stiva {
                 Tab::Video => self.video_tab(gap, window, cx),
                 Tab::Audio => self.audio_tab(gap, window, cx),
                 Tab::Filters => self.filters_tab(gap, cx),
+                Tab::Tracks => self.tracks_tab(gap, cx),
             };
             v_flex().pt(u(12.0)).child(self.settings_tabs(cx)).child(page.pt(u(16.0)))
         });
@@ -95,7 +96,13 @@ impl Stiva {
 
     fn settings_tabs(&self, cx: &Context<Self>) -> Div {
         let own = self.set.preset.as_deref().is_some_and(|n| self.preset(n).is_some() && !self.is_builtin(n));
-        let tabs = [(Tab::Output, s::TAB_OUTPUT), (Tab::Video, s::TAB_VIDEO), (Tab::Audio, s::TAB_AUDIO), (Tab::Filters, s::TAB_FILTERS)];
+        let tabs = [
+            (Tab::Output, s::TAB_OUTPUT),
+            (Tab::Video, s::TAB_VIDEO),
+            (Tab::Audio, s::TAB_AUDIO),
+            (Tab::Filters, s::TAB_FILTERS),
+            (Tab::Tracks, s::TAB_TRACKS),
+        ];
         let app = cx.weak_entity();
         // At the right, as they are read: Save (for your own preset, once changed), Save as, then the menu.
         let more = button("preset-more", (Glyph::Ellipsis, s::PRESET_MORE), Kind::Soft, cx).dropdown_menu_with_anchor(
@@ -370,6 +377,42 @@ impl Stiva {
                 ))
             })
             .children(note.map(|n| div().pt(u(4.0)).child(muted(n))))
+    }
+
+    /// The track rules: they hold for every preset, so they are not part of what a preset saves.
+    fn tracks_tab(&self, gap: f32, cx: &Context<Self>) -> Div {
+        let r = &self.set.tracks;
+        let lang = |field, name| self.parts.field(field, name, 200.0);
+        v_flex()
+            .gap(u(6.0))
+            .child(row(
+                s::TRACKS_AUDIO_LANGS,
+                gap,
+                stack().child(lang(&self.parts.audio_langs, s::TRACKS_AUDIO_LANGS)).child(
+                    check("no-commentary", s::TRACKS_NO_COMMENTARY, s::TRACKS_NO_COMMENTARY, r.no_commentary, true)
+                        .on_click(on(cx, || Action::FlipNoCommentary)),
+                ),
+            ))
+            .child(row(
+                s::TRACKS_SUB_LANGS,
+                gap,
+                stack().child(lang(&self.parts.sub_langs, s::TRACKS_SUB_LANGS)).child(
+                    check("forced-only", s::TRACKS_FORCED_ONLY, s::TRACKS_FORCED_ONLY, r.forced_only, true)
+                        .on_click(on(cx, || Action::FlipForcedOnly)),
+                ),
+            ))
+            .child(div().pt(u(4.0)).child(muted(s::TRACKS_LANGS_NOTE)))
+            .child(muted(s::TRACKS_WHEN))
+            .child(
+                h_flex()
+                    .pt(u(8.0))
+                    .gap(u(gap))
+                    .child(
+                        button("apply-tracks", (Glyph::Replace, s::TRACKS_APPLY), Kind::Soft, cx)
+                            .on_click(on(cx, || Action::ApplyTrackRules)),
+                    )
+                    .child(muted(s::TRACKS_APPLY_HINT)),
+            )
     }
 
     /// One of the filters with a list of ways: what is shown, the ways, and what choosing one does.

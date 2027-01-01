@@ -272,3 +272,56 @@ fn a_menu_shows_the_usual_key_for_cut_copy_and_paste() {
     };
     assert_eq!([last(&Cut), last(&Copy), last(&Paste)], ["x", "c", "v"]);
 }
+
+fn ticks(stage: &mut Stage<'_>) -> (Vec<bool>, Vec<bool>) {
+    stage.app(|app, _, _| match &app.src {
+        Src::Ready(src) => (src.audio_on.clone(), src.subs_on.clone()),
+        _ => panic!("the file is open"),
+    })
+}
+
+#[gpui_kit::test]
+fn the_track_rules_tick_the_open_file_and_choose_again_for_the_queue(cx: &mut TestAppContext) {
+    use crate::app::Source;
+    use crate::probe::{AudioTrack, SourceInfo, SubTrack, VideoInfo};
+    let mut stage = Stage::new(cx);
+    let audio = |lang: &str| AudioTrack { lang: lang.into(), ..Default::default() };
+    let sub = |forced| SubTrack { lang: "ita".into(), codec: "subrip".into(), forced, ..Default::default() };
+    let info = SourceInfo {
+        video: Some(VideoInfo::default()),
+        audio: vec![audio("eng"), audio("ita")],
+        subs: vec![sub(false), sub(true)],
+        ..Default::default()
+    };
+    let waiting = Job {
+        src: info.clone(),
+        audio_sel: vec![0, 1],
+        sub_sel: vec![0, 1],
+        settings: Default::default(),
+        range: None,
+        out: std::env::temp_dir().join("stiva-tracks-test.mp4"),
+    };
+    let id = stage.app(|app, _, _| {
+        app.tab = Tab::Tracks;
+        app.src = Src::Ready(Source { info, audio_on: vec![true; 2], subs_on: vec![true; 2], start: String::new(), end: String::new() });
+        app.queue.add(waiting)
+    });
+    // Typed in the tab: the open file follows at once.
+    let field = stage.app(|app, _, _| app.parts.audio_langs.clone());
+    stage.window(|window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
+    stage.settle();
+    stage.input("ita");
+    assert_eq!(stage.app(|app, _, _| app.set.tracks.audio_langs.clone()), "ita");
+    assert_eq!(ticks(&mut stage), (vec![false, true], vec![true, true]));
+    stage.app(|app, window, cx| app.act(Action::FlipForcedOnly, window, cx));
+    assert_eq!(ticks(&mut stage), (vec![false, true], vec![false, true]));
+    // The file waiting keeps what it had until the rules are applied to the queue.
+    let chosen = |stage: &mut Stage| stage.app(|app, _, _| app.queue.get(id).map(|i| (i.job.audio_sel.clone(), i.job.sub_sel.clone())));
+    assert_eq!(chosen(&mut stage), Some((vec![0, 1], vec![0, 1])));
+    stage.app(|app, window, cx| app.act(Action::ApplyTrackRules, window, cx));
+    assert_eq!(chosen(&mut stage), Some((vec![1], vec![1])));
+    // The rules are saved with the settings and shown again in the field.
+    stage.app(|app, _, _| app.set.tracks.audio_langs = "jpn".into());
+    stage.settle();
+    assert_eq!(stage.window(|_, cx| field.read(cx).value()), "jpn");
+}

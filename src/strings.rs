@@ -305,6 +305,29 @@ pub const SUBTITLE_NONE_HERE: &str = "Subtitles are not kept in this format.";
 pub const SUBTITLE_PICTURES: &str = "does not fit MP4";
 pub const SUBTITLE_HINT_MP4: &str = "Picture subtitles (DVD, Blu-ray) need MKV.";
 
+// Track rules
+pub const TAB_TRACKS: &str = "Tracks";
+pub const TRACKS_AUDIO_LANGS: &str = "Audio languages";
+pub const TRACKS_SUB_LANGS: &str = "Subtitle languages";
+pub const TRACKS_LANGS_HINT: &str = "ita, eng";
+pub const TRACKS_LANGS_NOTE: &str = "Codes as Stiva shows them next to each track, separated by commas. Empty keeps every language.";
+pub const TRACKS_NO_COMMENTARY: &str = "Leave out commentary tracks";
+pub const TRACKS_FORCED_ONLY: &str = "Forced subtitles only";
+pub const TRACKS_WHEN: &str =
+    "These rules tick the tracks of each file you open, choose them for files added together, and hold for every preset.";
+pub const TRACKS_APPLY: &str = "Apply to queue";
+pub const TRACKS_APPLY_HINT: &str = "Chooses again the tracks of the files waiting in the queue.";
+pub const TRACKS_NONE_WAITING: &str = "No file is waiting in the queue";
+pub const TRACKS_MISSING_DETAIL: &str = "Without the languages asked, a file keeps its default audio track and no subtitles.";
+
+pub fn tracks_applied(n: usize) -> String {
+    format!("Tracks chosen again for {n} waiting {}", if n == 1 { "file" } else { "files" })
+}
+
+pub fn tracks_missing(n: usize) -> String {
+    if n == 1 { "1 file lacks the languages asked.".into() } else { format!("{n} files lack the languages asked.") }
+}
+
 // Shortcuts and tips
 #[cfg(not(target_os = "macos"))]
 pub const TIP_OPEN: &str = "Open files (Ctrl+O)";

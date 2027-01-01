@@ -11,7 +11,7 @@ use crate::platform;
 use crate::presets::{self, Preset};
 use crate::probe::{self, SourceInfo};
 use crate::queue::{Item, Queue, State};
-use crate::settings::{self, DestMode, Resolution, Settings, WindowGeom};
+use crate::settings::{self, DestMode, Resolution, Settings, TrackRules, WindowGeom};
 use crate::skin::SHADOW;
 use crate::view::Parts;
 use futures::StreamExt as _;
@@ -147,9 +147,17 @@ pub struct Source {
 }
 
 impl Source {
-    fn new(info: SourceInfo) -> Source {
-        let (n, m) = (info.audio.len(), info.subs.len());
-        Source { info, audio_on: vec![true; n], subs_on: vec![true; m], start: String::new(), end: String::new() }
+    fn new(info: SourceInfo, rules: &TrackRules) -> Source {
+        let mut src = Source { info, audio_on: vec![], subs_on: vec![], start: String::new(), end: String::new() };
+        src.pick_tracks(rules);
+        src
+    }
+
+    /// Ticks the tracks the rules choose; the boxes can still be changed by hand after.
+    pub fn pick_tracks(&mut self, rules: &TrackRules) {
+        let on = |n: usize, keep: Vec<usize>| (0..n).map(|i| keep.contains(&i)).collect();
+        self.audio_on = on(self.info.audio.len(), rules.audio(&self.info.audio).0);
+        self.subs_on = on(self.info.subs.len(), rules.subs(&self.info.subs).0);
     }
 
     /// The part of the file to encode, from the two text boxes.
@@ -200,6 +208,7 @@ pub enum Tab {
     Video,
     Audio,
     Filters,
+    Tracks,
 }
 
 pub struct Run {
@@ -360,6 +369,8 @@ pub struct Stiva {
     pending_open: Vec<PathBuf>,
     /// Debug builds only: start the encode as soon as the file is read, to look at the progress.
     auto_encode: bool,
+    /// Files of the last batch without the languages the track rules ask for.
+    lang_missed: usize,
     /// Debug builds only: open this file once an encode is running, to look at adding during one.
     debug_second: Option<PathBuf>,
 }
@@ -387,6 +398,7 @@ impl Stiva {
                 (true, Ok("audio")) => Tab::Audio,
                 (true, Ok("video")) => Tab::Video,
                 (true, Ok("filters")) => Tab::Filters,
+                (true, Ok("tracks")) => Tab::Tracks,
                 _ => Tab::Output,
             },
             page: Page::Editor,
@@ -437,6 +449,7 @@ impl Stiva {
             last_save: Instant::now(),
             pending_open: open,
             auto_encode: cfg!(debug_assertions) && std::env::var_os("STIVA_AUTOENCODE").is_some(),
+            lang_missed: 0,
             debug_second: if cfg!(debug_assertions) { std::env::var_os("STIVA_SECOND").map(PathBuf::from) } else { None },
         };
         // The first start begins from the preset most people want, so a preset is chosen before anything is touched.
@@ -671,11 +684,11 @@ impl Stiva {
                     self.src = match res {
                         Ok(info) => {
                             if std::mem::take(&mut self.auto_encode) {
-                                self.src = Src::Ready(Source::new(info));
+                                self.src = Src::Ready(Source::new(info, &self.set.tracks));
                                 self.encode();
                                 return;
                             }
-                            Src::Ready(Source::new(info))
+                            Src::Ready(Source::new(info, &self.set.tracks))
                         }
                         Err(e) => Src::Failed(path, e),
                     };
@@ -856,6 +869,7 @@ impl Stiva {
         };
         let settings = self.set.encode.clone();
         self.refused.clear();
+        self.lang_missed = 0;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             for path in paths {
@@ -867,12 +881,19 @@ impl Stiva {
 
     fn batch_arrived(&mut self, path: PathBuf, res: Result<SourceInfo, String>, settings: EncodeSettings) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut missed = false;
         let job = res.and_then(|info| {
-            let (audio_sel, sub_sel) = ((0..info.audio.len()).collect(), (0..info.subs.len()).collect());
+            let ((audio_sel, a), (sub_sel, b)) = (self.set.tracks.audio(&info.audio), self.set.tracks.subs(&info.subs));
+            missed = a || b;
             self.job_for(&info, audio_sel, sub_sel, None, &settings)
         });
         match job {
             Ok(job) => {
+                if missed {
+                    self.lang_missed += 1;
+                    let n = self.lang_missed;
+                    self.toast(&crate::strings::tracks_missing(n), crate::strings::TRACKS_MISSING_DETAIL, true, false);
+                }
                 self.queue.add(job);
                 self.queue_save();
                 self.flash_queue();
@@ -1120,6 +1141,55 @@ impl Stiva {
             }
         }
         self.queue_save();
+    }
+
+    /// Chooses again, with the track rules, the tracks of every file still waiting.
+    pub fn apply_track_rules(&mut self) {
+        let ids: Vec<u64> = self.queue.items.iter().filter(|i| matches!(i.state, State::Waiting)).map(|i| i.id).collect();
+        if ids.is_empty() {
+            self.toast(crate::strings::TRACKS_NONE_WAITING, "", false, false);
+            return;
+        }
+        self.refused.clear();
+        let (mut done, mut missed) = (0, 0);
+        for id in ids {
+            let Some(old) = self.queue.get(id).map(|i| i.job.clone()) else { continue };
+            let ((audio_sel, a), (sub_sel, b)) = (self.set.tracks.audio(&old.src.audio), self.set.tracks.subs(&old.src.subs));
+            match self.job_for(&old.src, audio_sel, sub_sel, old.range, &old.settings) {
+                Ok(mut job) => {
+                    // Only the tracks change: the file keeps going where it was going.
+                    job.out = old.out.clone();
+                    if let Some(item) = self.queue.get_mut(id) {
+                        item.job = job;
+                    }
+                    done += 1;
+                    missed += usize::from(a || b);
+                }
+                Err(why) => {
+                    let file = old.src.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.refused.push((file, why));
+                }
+            }
+        }
+        self.queue_save();
+        if missed > 0 {
+            self.toast(
+                &crate::strings::tracks_applied(done),
+                &format!("{} {}", crate::strings::tracks_missing(missed), crate::strings::TRACKS_MISSING_DETAIL),
+                true,
+                true,
+            );
+        } else {
+            self.toast(&crate::strings::tracks_applied(done), "", false, true);
+        }
+    }
+
+    /// The track rules changed: the file open in the window follows them, and they are saved.
+    pub fn track_rules_changed(&mut self) {
+        if let Src::Ready(src) = &mut self.src {
+            src.pick_tracks(&self.set.tracks);
+        }
+        self.dirty = true;
     }
 
     /// The settings have moved away from the preset they started from.
@@ -1583,7 +1653,7 @@ mod tests {
     }
 
     fn src(duration: Option<f64>) -> Source {
-        Source::new(SourceInfo { duration, audio: vec![Default::default(), Default::default()], ..Default::default() })
+        Source::new(SourceInfo { duration, audio: vec![Default::default(), Default::default()], ..Default::default() }, &Default::default())
     }
 
     #[test]
