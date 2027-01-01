@@ -22,12 +22,12 @@ Written in Rust. Hardware encoders are listed only if they really work on your m
 
 ### Download
 
-| | Stiva 0.8.0 |
+| | Stiva 0.8.1 |
 | --- | --- |
-| **Windows, installer (recommended)** | [stiva-0.8.0-windows-x64-setup.exe](https://github.com/echidistanti/stiva/releases/download/v0.8.0/stiva-0.8.0-windows-x64-setup.exe) |
-| **Windows, portable** | [stiva-0.8.0-windows-x64.7z](https://github.com/echidistanti/stiva/releases/download/v0.8.0/stiva-0.8.0-windows-x64.7z) |
-| **Linux, AppImage** | [stiva-0.8.0-linux-x86_64.AppImage](https://github.com/echidistanti/stiva/releases/download/v0.8.0/stiva-0.8.0-linux-x86_64.AppImage) |
-| **macOS, Apple Silicon** | [stiva-0.8.0-macos-arm64.zip](https://github.com/echidistanti/stiva/releases/download/v0.8.0/stiva-0.8.0-macos-arm64.zip) |
+| **Windows, installer (recommended)** | [stiva-0.8.1-windows-x64-setup.exe](https://github.com/echidistanti/stiva/releases/download/v0.8.1/stiva-0.8.1-windows-x64-setup.exe) |
+| **Windows, portable** | [stiva-0.8.1-windows-x64.7z](https://github.com/echidistanti/stiva/releases/download/v0.8.1/stiva-0.8.1-windows-x64.7z) |
+| **Linux, AppImage** | [stiva-0.8.1-linux-x86_64.AppImage](https://github.com/echidistanti/stiva/releases/download/v0.8.1/stiva-0.8.1-linux-x86_64.AppImage) |
+| **macOS, Apple Silicon** | [stiva-0.8.1-macos-arm64.zip](https://github.com/echidistanti/stiva/releases/download/v0.8.1/stiva-0.8.1-macos-arm64.zip) |
 
 [All releases](https://github.com/echidistanti/stiva/releases) · [What each file does](#install) · [Requirements](#requirements)
 
@@ -95,7 +95,7 @@ Stiva reads anything ffmpeg reads. It writes MP4, MKV, WebM, MP3, M4A, Opus and 
 A file downloaded with `curl` is not marked as coming from the internet, so macOS opens the app without the *Open Anyway* step. Paste this in the Terminal:
 
 ```sh
-v=0.8.0
+v=0.8.1
 curl -fLO "https://github.com/echidistanti/stiva/releases/download/v$v/stiva-$v-macos-arm64.zip"
 ditto -x -k "stiva-$v-macos-arm64.zip" /Applications
 ```
@@ -164,8 +164,8 @@ A recent stable Rust; the releases use the newest. On Windows also the Windows S
 cargo run                                              # debug build, Windows or Linux
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
-packaging/linux/build-appimage.sh 0.8.0                # on Linux, after cargo build --release: dist/stiva-0.8.0-linux-x86_64.AppImage
-packaging/macos/build-app.sh 0.8.0                     # on macOS, after cargo build --release: dist/stiva-0.8.0-macos-arm64.zip
+packaging/linux/build-appimage.sh 0.8.1                # on Linux, after cargo build --release: dist/stiva-0.8.1-linux-x86_64.AppImage
+packaging/macos/build-app.sh 0.8.1                     # on macOS, after cargo build --release: dist/stiva-0.8.1-macos-arm64.zip
 ```
 
 Without ffmpeg, the tests that encode skip themselves. On Linux the window needs a few development packages to build; on Debian and Ubuntu:
