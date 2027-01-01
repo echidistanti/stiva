@@ -164,8 +164,8 @@ A recent stable Rust; the releases use the newest. On Windows also the Windows S
 cargo run                                              # debug build, Windows or Linux
 STIVA_FFDIR=/usr/bin cargo test                        # tests; the folder must hold ffmpeg and ffprobe
 cargo build --release                                  # on Windows (MSVC), as the releases are built
-packaging/linux/build-appimage.sh 0.6.1                # on Linux, after cargo build --release: dist/stiva-0.6.1-linux-x86_64.AppImage
-packaging/macos/build-app.sh 0.6.1                     # on macOS, after cargo build --release: dist/stiva-0.6.1-macos-arm64.zip
+packaging/linux/build-appimage.sh 0.8.0                # on Linux, after cargo build --release: dist/stiva-0.8.0-linux-x86_64.AppImage
+packaging/macos/build-app.sh 0.8.0                     # on macOS, after cargo build --release: dist/stiva-0.8.0-macos-arm64.zip
 ```
 
 Without ffmpeg, the tests that encode skip themselves. On Linux the window needs a few development packages to build; on Debian and Ubuntu:
