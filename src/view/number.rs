@@ -6,7 +6,7 @@ use crate::app::Stiva;
 use crate::controls::press;
 use crate::filters::{Crop, MAX_MARGIN};
 use crate::model::EncodeSettings;
-use crate::skin::{EDGE, FIELD, HOVER, MUTED, T_BODY, TEXT, col, u};
+use crate::skin::{EDGE, HOVER, MUTED, T_BODY, TEXT, WRITE, col, u};
 use crate::strings as s;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -210,7 +210,7 @@ impl Stiva {
             .rounded(px(9.0))
             .border_1()
             .border_color(col(EDGE))
-            .bg(col(FIELD))
+            .bg(col(WRITE))
             .text_size(u(T_BODY))
             .text_color(col(TEXT))
             .cursor(CursorStyle::ResizeLeftRight)

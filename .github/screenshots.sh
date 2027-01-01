@@ -50,6 +50,15 @@ PY
 
 # Prima di ogni scatto il puntatore va sulla barra del titolo, dove non evidenzia niente.
 shot() { xdotool mousemove 580 45; sleep "${2:-1.5}"; import -window root -crop 1100x760+30+30 +repage "$out/$1.png"; }
+# Aspetto e colore, scritti nelle impostazioni che Stiva ha lasciato, a finestra chiusa.
+dress() {
+    pkill -x stiva && sleep 2 || true
+    python3 - "$XDG_DATA_HOME/stiva/settings.json" "$1" "$2" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_text(json.dumps(json.loads(p.read_text()) | {"mode": sys.argv[2], "accent": sys.argv[3]}))
+PY
+}
 # $@: i file da aprire.
 open_app() {
     pkill -x stiva && sleep 1 || true
@@ -60,6 +69,17 @@ open_app() {
     xdotool search --sync --name '^Stiva$' windowfocus --sync
 }
 
+# Il primo avvio segue il sistema, che qui è chiaro.
+open_app "$videos/Holiday clip 1080p.mp4"
+shot light
+xdotool keydown ctrl sleep 0.2 key comma sleep 0.2 keyup ctrl
+shot light-options
+dress light green
+open_app "$videos/Holiday clip 1080p.mp4" "$videos/Interview.mp4" "$videos/Concert.mp4"
+shot light-green-queue
+
+# Le immagini del README: l'aspetto scuro, con il colore di casa.
+dress dark magenta
 # Un file solo: si apre nell'editor, con i preset accanto.
 open_app "$videos/Holiday clip 1080p.mp4"
 shot editor

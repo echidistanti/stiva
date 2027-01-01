@@ -12,7 +12,7 @@ use crate::model::{AudioCodec, Container};
 use crate::probe::{human_change, human_duration};
 use crate::queue::{self, Item, State};
 use crate::skin::{
-    DANGER, Kind, LINE, MUTED, ON_ACCENT, SUCCESS, T_BODY, T_CAPTION, T_HEADING, T_SMALL, TEXT, WARN, bar, col, u, whole_on_hover,
+    DANGER, Ink, Kind, LINE, MUTED, STRONG, SUCCESS, T_BODY, T_CAPTION, T_HEADING, T_SMALL, TEXT, WARN, bar, col, u, whole_on_hover,
 };
 use crate::strings as s;
 use gpui_kit::component::{h_flex, menu::DropdownMenu as _, v_flex};
@@ -20,7 +20,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, ElementId, Role, SharedString, Stateful, Window, div};
 
 /// A text of a card. Not one to select: that would take the click the card answers.
-fn text(t: impl Into<SharedString>, size: f32, color: u32) -> Div {
+fn text(t: impl Into<SharedString>, size: f32, color: Ink) -> Div {
     let t: SharedString = t.into();
     div().text_size(u(size)).text_color(col(color)).child(t)
 }
@@ -30,7 +30,7 @@ fn grey(t: impl Into<SharedString>) -> Div {
 }
 
 /// A text of a card that stops at the edge, and shows whole under the pointer when it was cut.
-fn clipped(id: impl Into<ElementId>, t: impl Into<SharedString>, size: f32, color: u32) -> Stateful<Div> {
+fn clipped(id: impl Into<ElementId>, t: impl Into<SharedString>, size: f32, color: Ink) -> Stateful<Div> {
     let t: SharedString = t.into();
     whole_on_hover(text(t.clone(), size, color).min_w_0().truncate(), id, t, size)
 }
@@ -137,7 +137,7 @@ impl Stiva {
                                     .h(u(ROW))
                                     .gap(u(6.0))
                                     .child(chevron(open, group))
-                                    .child(clipped("name", name, T_BODY, ON_ACCENT)),
+                                    .child(clipped("name", name, T_BODY, STRONG)),
                             )
                             .child(self.queue_buttons(item, cx)),
                     )
@@ -299,7 +299,7 @@ fn job_tracks(job: &Job) -> Div {
         let count = (g.rows.len() > 1).then(|| format!("{} {} {} {}", g.kept(), s::TRACKS_OF, g.rows.len(), s::TRACKS_KEPT));
         v_flex()
             .gap(u(3.0))
-            .child(row().child(text(g.title, T_CAPTION, ON_ACCENT)).children(count.map(grey)))
+            .child(row().child(text(g.title, T_CAPTION, STRONG)).children(count.map(grey)))
             .children(g.note.map(|n| text(n, T_SMALL, WARN)))
             .children(g.rows.into_iter().enumerate().map(|(n, r)| {
                 let label = clipped((g.title, n), r.text, T_CAPTION, if r.kept { TEXT } else { MUTED });
@@ -309,7 +309,7 @@ fn job_tracks(job: &Job) -> Div {
     v_flex().mt(u(14.0)).pt(u(9.0)).border_t_1().border_color(col(LINE)).line_height(line()).child(
         v_flex().gap(u(7.0)).children(groups).children(job.range.map(|(a, b)| {
             let part = format!("{} {} {}", human_duration(a), s::RANGE_TO, human_duration(b));
-            row().child(text(s::TRACKS_PART, T_CAPTION, ON_ACCENT)).child(text(part, T_CAPTION, TEXT))
+            row().child(text(s::TRACKS_PART, T_CAPTION, STRONG)).child(text(part, T_CAPTION, TEXT))
         })),
     )
 }

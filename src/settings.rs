@@ -1,5 +1,6 @@
 //! What the program remembers between runs, and where the encoded file goes.
 
+use crate::look::{Accent, Mode};
 use crate::model::EncodeSettings;
 use crate::probe::{AudioTrack, SubTrack};
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,9 @@ pub struct Settings {
     pub window: Option<WindowGeom>,
     /// How large the text is: 1.0 is the normal size, changed with Ctrl+plus and Ctrl+minus.
     pub zoom: Option<f32>,
+    /// Light, dark or as the system, and the accent colour.
+    pub mode: Mode,
+    pub accent: Accent,
     /// The Customize section of the window is open.
     pub customize: bool,
     /// Which audio and subtitle tracks every file keeps, whatever the preset.
@@ -317,5 +321,6 @@ mod tests {
         assert_eq!(s.on_exists, OnExists::Skip);
         assert_eq!(s.dest_mode, DestMode::Folder);
         assert!(s.window.is_none());
+        assert_eq!((s.mode, s.accent), (Mode::System, Accent::Magenta));
     }
 }

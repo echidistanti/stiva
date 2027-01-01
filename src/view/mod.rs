@@ -12,6 +12,7 @@ mod top;
 
 use crate::app::{self, Page, QueueTab, Src, Stiva};
 use crate::controls;
+use crate::look::{Accent, Mode};
 use crate::model::{Container, EncodeSettings};
 use crate::platform;
 use crate::queue::State;
@@ -150,6 +151,8 @@ pub enum Action {
     Fold(Folded),
     CopyLog,
     Zoom(f32),
+    Look(Mode),
+    Tint(Accent),
     Quit,
     KeepRunning,
 }
@@ -637,6 +640,16 @@ impl Stiva {
             },
             Action::CopyLog => self.copy_log(cx),
             Action::Zoom(zoom) => self.set_zoom(zoom, window, cx),
+            Action::Look(mode) => {
+                self.set.mode = mode;
+                self.mark_dirty();
+                self.dress(cx);
+            }
+            Action::Tint(accent) => {
+                self.set.accent = accent;
+                self.mark_dirty();
+                self.dress(cx);
+            }
             Action::Quit => self.quit(),
             Action::KeepRunning => self.confirm_quit = false,
         }

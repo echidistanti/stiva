@@ -128,6 +128,10 @@ pub const NEXT_TO_SOURCE: &str = "Next to the source";
 pub const CHANGE: &str = "Change";
 
 // Options card
+pub const OPT_LOOK: &str = "Appearance";
+pub const OPT_LOOKS: [&str; 3] = ["System", "Light", "Dark"];
+pub const OPT_TINT: &str = "Color";
+pub const OPT_TINTS: [&str; 7] = ["Teal", "Blue", "Violet", "Wine", "Red", "Green", "Graphite"];
 pub const OPT_TEXT_SIZE: &str = "Text size";
 pub const OPT_SMALLER: &str = "Smaller";
 pub const OPT_LARGER: &str = "Larger";

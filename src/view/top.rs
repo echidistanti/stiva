@@ -4,8 +4,9 @@ use super::{Action, TITLE, on};
 use crate::app::{Page, Stiva};
 use crate::controls::{ROW, Tabs, button, choice, chosen, muted, only_if, pick, tab, tip};
 use crate::icons::Glyph;
+use crate::look::Mode;
 use crate::settings::OnExists;
-use crate::skin::{CARD, Kind, LINE, PANEL, col, drop_zone, u};
+use crate::skin::{CARD, Kind, LINE, PANEL, col, drop_zone, segmented, shade, swatches, u};
 use crate::strings as s;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -72,6 +73,20 @@ impl Stiva {
                 }
             },
         );
+        let app = cx.weak_entity();
+        let looks = segmented(
+            "look",
+            &s::OPT_LOOKS,
+            Mode::ALL.iter().position(|m| *m == self.set.mode).unwrap_or(0),
+            true,
+            move |n, window, cx| {
+                let _ = app.update(cx, |app, cx| app.act(Action::Look(Mode::ALL[n]), window, cx));
+            },
+        );
+        let app = cx.weak_entity();
+        let tints = swatches("tint", s::OPT_TINTS, self.set.accent, move |accent, window, cx| {
+            let _ = app.update(cx, |app, cx| app.act(Action::Tint(accent), window, cx));
+        });
         let zoom = self.zoom();
         let sizes = h_flex()
             .gap(u(8.0))
@@ -93,11 +108,13 @@ impl Stiva {
             .bg(col(CARD))
             .border_1()
             .border_color(col(LINE))
-            .shadow(vec![BoxShadow::new(px(0.0), px(6.0), col(0).opacity(0.5)).blur_radius(px(24.0))])
+            .shadow(vec![BoxShadow::new(px(0.0), px(6.0), shade(0.5)).blur_radius(px(24.0))])
             .child(
                 v_flex()
                     .gap(u(12.0))
                     .child(row(s::OPT_EXISTS, "name-exists").items_center().child(exists))
+                    .child(row(s::OPT_LOOK, "name-look").items_center().child(looks.w(u(226.0))))
+                    .child(row(s::OPT_TINT, "name-tint").items_center().child(tints))
                     .child(
                         row(s::OPT_TEXT_SIZE, "name-size")
                             .child(v_flex().flex_1().min_w_0().gap(u(6.0)).child(sizes).child(muted(s::OPT_TEXT_HINT))),

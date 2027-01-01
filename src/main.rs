@@ -16,7 +16,9 @@ mod presets;
 mod probe;
 mod queue;
 mod settings;
-// The same file in three repositories, each with its own width of the lines.
+// The same files in three repositories, each with its own width of the lines.
+#[rustfmt::skip]
+mod look;
 #[rustfmt::skip]
 mod skin;
 mod strings;
@@ -32,7 +34,7 @@ fn main() {
     let app = gpui_kit::application().with_assets(icons::AppAssets).with_quit_mode(QuitMode::LastWindowClosed);
     app.run(move |cx| {
         gpui_kit::init(cx);
-        skin::apply(app::zoom_of(&set), cx);
+        skin::apply(set.mode, set.accent, app::zoom_of(&set), cx);
         skin::use_system_font(cx);
         controls::prepare(cx);
         view::bind_keys(cx);

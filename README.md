@@ -67,6 +67,7 @@ I wanted a converter that stays close to ffmpeg without making me write command 
 - **Picture filters.** Size limit, crop (auto or manual), rotate, flip, deinterlace, detelecine, denoise, sharpen, grayscale and a free ffmpeg filter field.
 - **Audio, subtitles, chapters.** AAC, MP3, Opus, Vorbis, AC-3, FLAC, copy or none, in mono, stereo or 5.1. Keep the tracks you want, let the chapters travel in MKV, encode only a stretch of the file.
 - **Track rules for every file.** Say once which audio and subtitle languages to keep (`ita, eng`), whether to leave out commentary tracks and whether to keep only forced subtitles: every file you open, or add with others, gets its tracks chosen that way, and *Apply to queue* chooses again for the files already waiting.
+- **Light or dark.** The window follows the system, or stays as you choose in *Options*, with seven accent colors to pick from.
 - **At home on each system.** Drag and drop, on Wayland too, paths pasted with `Ctrl+V` and a notification at the end. Windows also gets taskbar progress and a per-user installer, Linux an AppImage that updates, macOS its own window frame.
 
 ## Supported formats
