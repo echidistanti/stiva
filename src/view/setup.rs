@@ -5,7 +5,7 @@ use crate::app::{SETUP_QUIET, Setup, Stiva};
 use crate::brand::ACCENT;
 use crate::controls::{ROW, button, card, muted, say, strong};
 use crate::icons::Glyph;
-use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_HEADING, bar, col, u};
+use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, STRONG, T_BODY, T_HEADING, bar, col, u};
 use crate::strings as s;
 use gpui_kit::component::{Sizable as _, h_flex, spinner::Spinner};
 use gpui_kit::prelude::*;
@@ -78,7 +78,7 @@ impl Stiva {
                 // A download the user called off is not an error.
                 let cancelled = why == crate::deps::CANCELLED;
                 let (title, color, edge) =
-                    if cancelled { (s::SETUP_CANCELLED, ON_ACCENT, LINE) } else { (s::SETUP_FAILED, DANGER, DANGER_DIM) };
+                    if cancelled { (s::SETUP_CANCELLED, STRONG, LINE) } else { (s::SETUP_FAILED, DANGER, DANGER_DIM) };
                 card(edge).gap(u(6.0)).child(say(title, T_HEADING, color)).child(muted(why.clone())).child(
                     buttons()
                         .child(

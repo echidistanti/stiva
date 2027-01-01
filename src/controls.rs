@@ -4,8 +4,8 @@
 
 use crate::brand::{ACCENT, ACCENT_DIM, ACCENT_DIM_HOVER, ACCENT_FILL, ACCENT_TEXT};
 use crate::skin::{
-    self, CARD, DANGER, DANGER_DIM, DANGER_DIM_HOVER, EDGE, FIELD, Face, HOVER, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_SMALL,
-    TEXT, WARN, col, stroke, u,
+    self, CARD, DANGER, DANGER_DIM, DANGER_DIM_HOVER, EDGE, FIELD, Face, HOVER, Ink, Kind, LINE, MUTED, ON_ACCENT, STRONG, T_BODY,
+    T_CAPTION, T_SMALL, TEXT, WARN, WRITE, col, stroke, u,
 };
 use gpui_kit::base::{Button as Press, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::component::{
@@ -50,7 +50,7 @@ pub fn line() -> DefiniteLength {
 
 /// A text the mouse can select and a screen reader finds. In a loop it needs an `.id(..)` of its own.
 #[track_caller]
-pub fn say(text: impl Into<SharedString>, text_size: f32, color: u32) -> Label {
+pub fn say(text: impl Into<SharedString>, text_size: f32, color: Ink) -> Label {
     Label::new(text).selectable(true).text_size(u(text_size)).text_color(col(color)).line_height(line())
 }
 
@@ -59,10 +59,10 @@ pub fn muted(text: impl Into<SharedString>) -> Label {
     say(text, T_CAPTION, MUTED)
 }
 
-/// A title or a name: white, where the text around it is a touch darker.
+/// A title or a name: sharper than the text around it.
 #[track_caller]
 pub fn strong(text: impl Into<SharedString>, text_size: f32) -> Label {
-    say(text, text_size, ON_ACCENT)
+    say(text, text_size, STRONG)
 }
 
 #[track_caller]
@@ -246,7 +246,7 @@ pub fn preset_card(id: impl Into<ElementId>, name: &str, detail: String, selecte
 
 /// An outline of `width` points along the inside of what it is put in, which has to be `relative`. The border of an
 /// element is rounded down to whole pixels, and would lose the half that makes this one stand out.
-pub fn edge(radius: f32, width: f32, color: u32) -> impl IntoElement {
+pub fn edge(radius: f32, width: f32, color: Ink) -> impl IntoElement {
     let ring = move |b: Bounds<Pixels>, inset: f32, strength: f32, window: &mut Window| {
         let r = Bounds::from_corners(b.origin + point(px(inset), px(inset)), b.bottom_right() - point(px(inset), px(inset)));
         let color = col(color).opacity(strength);
@@ -324,7 +324,7 @@ fn triangle(open: bool, long: f32, short: f32, side: f32) -> impl IntoElement {
 }
 
 /// The line that folds a part of a card away: a small triangle and a name. What it holds goes in `folded`.
-pub fn fold(id: &'static str, label: &'static str, text_size: f32, color: u32, open: bool) -> Press {
+pub fn fold(id: &'static str, label: &'static str, text_size: f32, color: Ink, open: bool) -> Press {
     press(id, Role::Button, label, true)
         .aria_expanded(open)
         .cursor_default()
@@ -516,7 +516,7 @@ pub fn field(state: &Entity<InputState>, name: impl Into<SharedString>, width: f
             let [cut, copy, paste] = crate::strings::EDIT_MENU;
             menu.menu(cut, Box::new(Cut)).menu(copy, Box::new(Copy)).menu(paste, Box::new(Paste))
         })
-        .bg(col(FIELD))
+        .bg(col(WRITE))
         .px(u(9.0))
         .text_size(u(T_BODY));
     div().flex_shrink_0().w(u(width)).h(u(32.0)).child(input)
@@ -559,7 +559,7 @@ pub fn slider(state: &Entity<SliderState>, name: &'static str, window: &mut Wind
 // ---- shapes
 
 /// A rounded box for one block of the window.
-pub fn card(outline: u32) -> Div {
+pub fn card(outline: Ink) -> Div {
     v_flex().w_full().p(u(12.0)).rounded(px(12.0)).bg(col(CARD)).border_1().border_color(col(outline))
 }
 

@@ -461,6 +461,7 @@ impl Stiva {
         if !cfg!(test) {
             app.start_setup(false);
         }
+        cx.observe_window_appearance(window, |app, _, cx| app.dress(cx)).detach();
         app.listen(window, cx);
         app.settle_size(window, cx);
         app
@@ -1399,6 +1400,12 @@ impl Stiva {
         zoom_of(&self.set)
     }
 
+    /// Puts the colours and the text size on: after a choice, or when the system changes its appearance.
+    pub fn dress(&self, cx: &mut Context<Self>) {
+        crate::skin::apply(self.set.mode, self.set.accent, self.zoom(), cx);
+        cx.notify();
+    }
+
     /// Changes the text size, remembers it, and makes the window large enough for it: the layout needs the same room
     /// in points however large the points are, so the window grows with the text.
     pub fn set_zoom(&mut self, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
@@ -1409,7 +1416,7 @@ impl Stiva {
         }
         self.set.zoom = Some(zoom);
         self.dirty = true;
-        crate::skin::apply(zoom, cx);
+        self.dress(cx);
         if !window.is_maximized() && !window.is_fullscreen() {
             let min = least_size(zoom, window.display(cx).map(|d| d.bounds().size));
             let (outer, inner) = (window.bounds().size, window.inner_window_bounds().get_bounds().size);

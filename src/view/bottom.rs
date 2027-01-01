@@ -10,7 +10,7 @@ use crate::controls::{ROW, button, card, check, choice, close, fold, folded, lev
 use crate::icons::Glyph;
 use crate::probe::{human_change, human_duration, human_size};
 use crate::skin::{
-    CARD, DANGER, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u, whole_on_hover,
+    CARD, DANGER, Ink, Kind, LINE, MUTED, PANEL, SUCCESS, T_BODY, T_CAPTION, T_SMALL, T_TITLE, TEXT, WARN, bar, col, u, whole_on_hover,
 };
 use crate::strings as s;
 use gpui_kit::base::SelectableText;
@@ -23,13 +23,13 @@ use std::time::Instant;
 const LOG_ROW: f32 = 14.0;
 
 /// One of the bars: the whole width, its own background and a line along its top.
-fn bar_box(color: u32, margin: f32) -> Div {
+fn bar_box(color: Ink, margin: f32) -> Div {
     v_flex().flex_shrink_0().w_full().px(u(16.0)).pt(u(margin - 1.0)).pb(u(margin)).bg(col(color)).border_t_1().border_color(col(LINE))
 }
 
 /// A line of text that stops at the edge instead of pushing the buttons away, and shows whole under the pointer when it
 /// was cut.
-fn clipped(id: &'static str, text: impl Into<SharedString>, color: u32) -> Stateful<Div> {
+fn clipped(id: &'static str, text: impl Into<SharedString>, color: Ink) -> Stateful<Div> {
     let text: SharedString = text.into();
     let line = h_flex().flex_1().min_w_0().h(u(ROW)).child(say(text.clone(), T_CAPTION, color).min_w_0().truncate());
     whole_on_hover(line, id, text, T_CAPTION)

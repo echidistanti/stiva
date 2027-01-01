@@ -28,7 +28,7 @@ impl<'a> Stage<'a> {
         cx.executor().allow_parking();
         cx.update(|cx| {
             gpui_kit::init(cx);
-            skin::apply(1.0, cx);
+            skin::apply(Mode::Dark, Accent::default(), 1.0, cx);
             bind_keys(cx);
         });
         let set = Settings { customize: true, ..Default::default() };
@@ -324,4 +324,19 @@ fn the_track_rules_tick_the_open_file_and_choose_again_for_the_queue(cx: &mut Te
     stage.app(|app, _, _| app.set.tracks.audio_langs = "jpn".into());
     stage.settle();
     assert_eq!(stage.window(|_, cx| field.read(cx).value()), "jpn");
+}
+
+#[gpui_kit::test]
+fn the_look_is_chosen_in_the_options(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.app(|app, window, cx| app.act(Action::Look(Mode::Dark), window, cx));
+    assert!(skin::is_dark());
+    stage.app(|app, window, cx| {
+        app.show_options = true;
+        app.act(Action::Look(Mode::Light), window, cx);
+        app.act(Action::Tint(Accent::Green), window, cx);
+    });
+    assert!(!skin::is_dark());
+    stage.settle();
+    assert_eq!(stage.app(|app, _, _| (app.set.mode, app.set.accent)), (Mode::Light, Accent::Green));
 }

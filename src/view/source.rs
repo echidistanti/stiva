@@ -6,7 +6,7 @@ use crate::brand::ACCENT;
 use crate::controls::{button, card, check, close, edge, empty_icon, fold, folded, level, muted, say, strong, whole};
 use crate::model::Container;
 use crate::probe::{AudioTrack, SourceInfo, SubTrack, channel_name, human_bitrate, human_duration, human_size};
-use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, ON_ACCENT, T_BODY, T_CAPTION, T_HEADING, T_TITLE, col, u, whole_on_hover};
+use crate::skin::{DANGER, DANGER_DIM, Kind, LINE, MUTED, STRONG, T_BODY, T_CAPTION, T_HEADING, T_TITLE, col, u, whole_on_hover};
 use crate::strings as s;
 use gpui_kit::component::{Sizable as _, h_flex, spinner::Spinner, v_flex};
 use gpui_kit::prelude::*;
@@ -184,7 +184,7 @@ impl Stiva {
                 .pt(u(14.0))
                 .gap(u(6.0))
                 .children(src.range().err().map(|e| say(e, T_CAPTION, DANGER)))
-                .child(fold("tracks", s::SOURCE_MORE, T_BODY, ON_ACCENT, open).on_click(on(cx, || Action::Fold(Folded::Tracks))))
+                .child(fold("tracks", s::SOURCE_MORE, T_BODY, STRONG, open).on_click(on(cx, || Action::Fold(Folded::Tracks))))
                 .when(open, |c| c.child(folded(self.tracks_and_range(src, gap, cx)))),
         )
     }

@@ -7,7 +7,7 @@ use crate::after::WhenDone;
 use crate::app::Stiva;
 use crate::controls::{amber, button, muted, only_if, strong};
 use crate::icons::Glyph;
-use crate::skin::{Face, Kind, LINE, PANEL, T_TITLE, col, drop_zone, u};
+use crate::skin::{Face, Kind, LINE, PANEL, T_TITLE, col, drop_zone, shade, u};
 use crate::strings as s;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -95,7 +95,7 @@ impl Stiva {
             .bg(col(PANEL))
             .border_1()
             .border_color(col(LINE))
-            .shadow(vec![BoxShadow::new(px(6.0), px(10.0), col(0).opacity(0.4)).blur_radius(px(16.0))])
+            .shadow(vec![BoxShadow::new(px(6.0), px(10.0), shade(0.4)).blur_radius(px(16.0))])
             .child(strong(title, T_TITLE))
             .children(body)
             .child(h_flex().pt(u(18.0)).gap(u(8.0)).children(answers));
@@ -108,7 +108,7 @@ impl Stiva {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(col(0).opacity(100.0 / 255.0))
+                .bg(shade(100.0 / 255.0))
                 .child(sheet.focus_trap("question", &self.parts.question)),
         )
     }
