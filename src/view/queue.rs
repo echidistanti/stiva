@@ -70,6 +70,7 @@ impl Stiva {
         ];
         let app = cx.weak_entity();
         h_flex()
+            .items_end()
             .gap(u(4.0))
             .border_b_1()
             .border_color(col(LINE))
@@ -84,6 +85,8 @@ impl Stiva {
                 h_flex()
                     .flex_shrink_0()
                     .gap(u(8.0))
+                    // Clear of the rule, which only the tabs stand on.
+                    .pb(u(6.0))
                     // One preset for everything that has not started yet.
                     .when(self.qtab == QueueTab::Queued && waiting > 0, |r| {
                         let change = button("change-preset", (Glyph::SlidersHorizontal, s::CHANGE_PRESET), Kind::Soft, cx)
