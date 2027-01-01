@@ -53,7 +53,7 @@ impl Stiva {
     /// The options float over the window, under their button, so the rest does not jump when they open.
     pub(super) fn options_panel(&self, cx: &Context<Self>) -> Stateful<Div> {
         let row = |name: &'static str, id: &'static str| {
-            h_flex().items_start().gap(u(18.0)).child(div().flex_shrink_0().w(u(40.0)).pt(u(6.0)).child(muted(name).id(id)))
+            h_flex().items_start().gap(u(18.0)).child(div().flex_shrink_0().w(u(112.0)).pt(u(6.0)).child(muted(name).id(id)))
         };
         let exists = pick(
             "exists",
