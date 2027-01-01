@@ -1,6 +1,7 @@
 //! What the program remembers between runs, and where the encoded file goes.
 
 use crate::model::EncodeSettings;
+use crate::probe::{AudioTrack, SubTrack};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -43,6 +44,60 @@ pub struct WindowGeom {
     pub maximized: bool,
 }
 
+/// Which tracks to keep in every file: the languages, as the files write them ("ita, eng"), and two switches. With no
+/// language and the switches off every track is kept, as before there were rules.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TrackRules {
+    pub audio_langs: String,
+    pub sub_langs: String,
+    /// Leave out the audio tracks whose title says they are a commentary.
+    pub no_commentary: bool,
+    /// Keep only the subtitles marked as forced.
+    pub forced_only: bool,
+}
+
+/// The codes in a list typed by hand: split at commas and spaces, in lower case.
+fn codes(list: &str) -> Vec<String> {
+    list.split([',', ' ', ';']).map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect()
+}
+
+fn wanted(langs: &[String], lang: &str) -> bool {
+    langs.is_empty() || langs.iter().any(|l| l.eq_ignore_ascii_case(lang))
+}
+
+impl TrackRules {
+    /// The audio tracks to keep, as places in `tracks`, and whether none matched. A file that has sound keeps at least
+    /// one track, or it could not be encoded: then the default one, or the first.
+    pub fn audio(&self, tracks: &[AudioTrack]) -> (Vec<usize>, bool) {
+        let langs = codes(&self.audio_langs);
+        let commentary = |t: &AudioTrack| {
+            let title = t.title.to_lowercase();
+            title.contains("commentary") || title.contains("commento")
+        };
+        let keep: Vec<usize> = tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| wanted(&langs, &t.lang) && !(self.no_commentary && commentary(t)))
+            .map(|(i, _)| i)
+            .collect();
+        if !keep.is_empty() || tracks.is_empty() {
+            return (keep, false);
+        }
+        (vec![tracks.iter().position(|t| t.default).unwrap_or(0)], true)
+    }
+
+    /// The subtitles to keep, and whether the rules asked for some the file does not have. None is a fine answer.
+    pub fn subs(&self, tracks: &[SubTrack]) -> (Vec<usize>, bool) {
+        let langs = codes(&self.sub_langs);
+        let keep: Vec<usize> =
+            tracks.iter().enumerate().filter(|(_, t)| wanted(&langs, &t.lang) && (!self.forced_only || t.forced)).map(|(i, _)| i).collect();
+        let asked = !langs.is_empty() || self.forced_only;
+        let missed = asked && keep.is_empty() && !tracks.is_empty();
+        (keep, missed)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -59,6 +114,8 @@ pub struct Settings {
     pub zoom: Option<f32>,
     /// The Customize section of the window is open.
     pub customize: bool,
+    /// Which audio and subtitle tracks every file keeps, whatever the preset.
+    pub tracks: TrackRules,
     /// There was no settings file: this is the first start, and the window begins from a preset.
     #[serde(skip)]
     pub fresh: bool,
@@ -212,6 +269,46 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_track_rules_keep_the_languages_asked_and_always_one_audio_track() {
+        let a =
+            |lang: &str, title: &str, default: bool| AudioTrack { lang: lang.into(), title: title.into(), default, ..Default::default() };
+        let audio = [a("eng", "", false), a("ita", "", true), a("ita", "Commento del regista", false), a("und", "", false)];
+        let mut r = TrackRules::default();
+        // No rules: everything, as before.
+        assert_eq!(r.audio(&audio), (vec![0, 1, 2, 3], false));
+        r.audio_langs = "ITA, jpn".into();
+        assert_eq!(r.audio(&audio), (vec![1, 2], false));
+        r.no_commentary = true;
+        assert_eq!(r.audio(&audio), (vec![1], false));
+        // No Japanese at all: the default track stays, or the file could not be encoded.
+        r.audio_langs = "jpn".into();
+        assert_eq!(r.audio(&audio), (vec![1], true));
+        let untagged = [a("", "", false), a("", "", false)];
+        assert_eq!(r.audio(&untagged), (vec![0], true));
+        assert_eq!(r.audio(&[]), (vec![], false));
+    }
+
+    #[test]
+    fn the_track_rules_pick_subtitles_by_language_and_forced() {
+        let t = |lang: &str, forced: bool| SubTrack { lang: lang.into(), forced, ..Default::default() };
+        let subs = [t("ita", false), t("ita", true), t("eng", false), t("", true)];
+        let mut r = TrackRules::default();
+        assert_eq!(r.subs(&subs), (vec![0, 1, 2, 3], false));
+        r.sub_langs = "ita".into();
+        assert_eq!(r.subs(&subs), (vec![0, 1], false));
+        r.forced_only = true;
+        assert_eq!(r.subs(&subs), (vec![1], false));
+        // Forced only, any language.
+        r.sub_langs.clear();
+        assert_eq!(r.subs(&subs), (vec![1, 3], false));
+        // None in the language asked: no subtitles, and the file is counted.
+        r.sub_langs = "fre".into();
+        assert_eq!(r.subs(&subs), (vec![], true));
+        // A file with no subtitles misses nothing.
+        assert_eq!(r.subs(&[]), (vec![], false));
     }
 
     #[test]

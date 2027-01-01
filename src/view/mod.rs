@@ -143,6 +143,10 @@ pub enum Action {
     SetContainer(Container),
     KeepAudio(usize, bool),
     KeepSubtitle(usize, bool),
+    FlipNoCommentary,
+    FlipForcedOnly,
+    /// Chooses again the tracks of the files waiting, with the track rules.
+    ApplyTrackRules,
     Fold(Folded),
     CopyLog,
     Zoom(f32),
@@ -174,14 +178,16 @@ pub struct Parts {
     pub end: Entity<InputState>,
     pub extra: Entity<InputState>,
     pub filter: Entity<InputState>,
+    pub audio_langs: Entity<InputState>,
+    pub sub_langs: Entity<InputState>,
     pub preset_name: Entity<InputState>,
     /// The field that stands in for a number while it is typed, and which number that is.
     pub typing: Entity<InputState>,
     pub number: Option<Num>,
     /// The focus of each number, in the order of `Num::ALL`: reached with Tab, it opens to be typed.
     boxes: Vec<FocusHandle>,
-    /// What the settings said for the first four fields when they were compared last.
-    told: [String; 4],
+    /// What the settings said for the first six fields when they were compared last.
+    told: [String; 6],
     /// The field that had the keyboard when the window was drawn last.
     lit: Option<EntityId>,
     /// The number being dragged, its value before it is rounded and the place of the pointer, as they were last.
@@ -215,6 +221,8 @@ impl Parts {
         let end = field("", window, cx);
         let extra = field(s::EXTRA_VIDEO_EXAMPLE, window, cx);
         let filter = field("eq=brightness=0.05", window, cx);
+        let audio_langs = field(s::TRACKS_LANGS_HINT, window, cx);
+        let sub_langs = field(s::TRACKS_LANGS_HINT, window, cx);
         let preset_name = field(s::PRESET_NAME_HINT, window, cx);
         let typing = field("", window, cx);
         let quality = cx.new(|_| SliderState::new().min(0.0).max(51.0).step(1.0));
@@ -244,6 +252,20 @@ impl Parts {
             cx.subscribe_in(&filter, window, |app, from, e: &InputEvent, window, cx| {
                 let text = from.read(cx).value().to_string();
                 app.typed(e, window, cx, |app| app.change(|enc| enc.filters.custom = text));
+            }),
+            cx.subscribe_in(&audio_langs, window, |app, from, e: &InputEvent, window, cx| {
+                let text = from.read(cx).value().to_string();
+                app.typed(e, window, cx, |app| {
+                    app.set.tracks.audio_langs = text;
+                    app.track_rules_changed();
+                });
+            }),
+            cx.subscribe_in(&sub_langs, window, |app, from, e: &InputEvent, window, cx| {
+                let text = from.read(cx).value().to_string();
+                app.typed(e, window, cx, |app| {
+                    app.set.tracks.sub_langs = text;
+                    app.track_rules_changed();
+                });
             }),
             cx.subscribe_in(&preset_name, window, |app, from, e: &InputEvent, window, cx| match e {
                 InputEvent::Change if app.preset_name.is_some() => {
@@ -297,6 +319,8 @@ impl Parts {
             end,
             extra,
             filter,
+            audio_langs,
+            sub_langs,
             preset_name,
             typing,
             number: None,
@@ -325,7 +349,7 @@ impl Parts {
     /// The text field that has the keyboard.
     fn typing_in(&self, window: &Window, cx: &App) -> Option<EntityId> {
         use gpui_kit::Focusable as _;
-        [&self.start, &self.end, &self.extra, &self.filter, &self.preset_name, &self.typing]
+        [&self.start, &self.end, &self.extra, &self.filter, &self.audio_langs, &self.sub_langs, &self.preset_name, &self.typing]
             .into_iter()
             .find(|f| f.read(cx).focus_handle(cx).is_focused(window))
             .map(|f| f.entity_id())
@@ -514,6 +538,15 @@ impl Stiva {
                     src.subs_on[n] = on;
                 }
             }
+            Action::FlipNoCommentary => {
+                self.set.tracks.no_commentary = !self.set.tracks.no_commentary;
+                self.track_rules_changed();
+            }
+            Action::FlipForcedOnly => {
+                self.set.tracks.forced_only = !self.set.tracks.forced_only;
+                self.track_rules_changed();
+            }
+            Action::ApplyTrackRules => self.apply_track_rules(),
             Action::ApplyPreset(name) => self.apply_preset(&name),
             Action::ToggleCustomize => {
                 self.set.customize = !self.set.customize;
@@ -666,6 +699,8 @@ impl Stiva {
             (&self.parts.end, end),
             (&self.parts.extra, enc.extra_video.clone()),
             (&self.parts.filter, enc.filters.custom.clone()),
+            (&self.parts.audio_langs, self.set.tracks.audio_langs.clone()),
+            (&self.parts.sub_langs, self.set.tracks.sub_langs.clone()),
         ];
         let typing = self.parts.typing_in(window, cx);
         for ((field, want), told) in texts.into_iter().zip(&mut self.parts.told) {

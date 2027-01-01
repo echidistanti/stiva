@@ -66,6 +66,7 @@ I wanted a converter that stays close to ffmpeg without making me write command 
 - **Full control when you want it.** Quality, bitrate or target file size with two passes, 8-bit and 10-bit, tune and film grain for SVT-AV1, extra ffmpeg options for every encoder.
 - **Picture filters.** Size limit, crop (auto or manual), rotate, flip, deinterlace, detelecine, denoise, sharpen, grayscale and a free ffmpeg filter field.
 - **Audio, subtitles, chapters.** AAC, MP3, Opus, Vorbis, AC-3, FLAC, copy or none, in mono, stereo or 5.1. Keep the tracks you want, let the chapters travel in MKV, encode only a stretch of the file.
+- **Track rules for every file.** Say once which audio and subtitle languages to keep (`ita, eng`), whether to leave out commentary tracks and whether to keep only forced subtitles: every file you open, or add with others, gets its tracks chosen that way, and *Apply to queue* chooses again for the files already waiting.
 - **At home on each system.** Drag and drop, on Wayland too, paths pasted with `Ctrl+V` and a notification at the end. Windows also gets taskbar progress and a per-user installer, Linux an AppImage that updates, macOS its own window frame.
 
 ## Supported formats
@@ -115,9 +116,9 @@ A 64-bit system and a window of 900 × 600 or larger; a few hundred MB for a dow
 ## Using it
 
 1. Open one or more files: *Open files*, `Ctrl+O`, paths copied in your file manager and pasted with `Ctrl+V`, drag and drop, or `stiva file.mp4` from the command line (the AppImage takes it as an argument too).
-2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
+2. Pick a preset card. For anything the presets do not cover, open *Customize* and adjust its tabs (*Output, Video, Audio, Filters*, and *Tracks* for the track rules, which hold for every preset); it remembers whether you left it open, and a card that no longer matches says *Modified*. Every option explains itself in a line.
 3. Check *Save to* (default `Videos\Stiva` or `~/Videos/Stiva`, or next to the source).
-4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*. The *File* and *Queue* tabs at the top switch between the file you are setting up and the queue.
+4. *Encode*, or *Add to queue* and open the next file. Several files at once go straight to the queue with the preset that is chosen and the tracks the rules pick; a file without the languages asked keeps its default audio track and no subtitles, and Stiva says how many there were. The button names what it takes: with files waiting it reads *Encode this file and 3 waiting*. The *File* and *Queue* tabs at the top switch between the file you are setting up and the queue.
 5. While a file is being encoded, *Pause* takes the corner where *Encode* was; *Stop* sits to its left and asks before it throws the unfinished file away.
 
 If the output name is taken, Stiva adds a number; *Options* can overwrite, skip or ask instead. Shortcuts: `Ctrl+O` open, `Ctrl+V` open the paths on the clipboard, `Ctrl+Enter` encode, `Space` pause and resume, `Ctrl+,` options, `Ctrl +` and `Ctrl −` for larger or smaller text (`Ctrl 0` goes back; *Options* has buttons for it too). On macOS every `Ctrl` is `⌘`; there the Finder copies a file's name rather than its path, so drag the files in, or copy them with `⌥⌘C` (*Copy as Pathname*) before `⌘V`.
